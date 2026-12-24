@@ -24,7 +24,7 @@ function result(status) {
 async function readJSON(request) {
   if (Number(request.headers.get('Content-Length')) > maxBytes) return result(413);
   const reader = request.body.getReader();
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
   let body = '', size = 0;
   while (true) {
     const { done, value } = await reader.read();
