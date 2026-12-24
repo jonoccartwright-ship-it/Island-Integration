@@ -259,7 +259,7 @@
     form.addEventListener('input', function (e) {
       if (e.target === nameField || e.target === emailField) e.target.setCustomValidity('');
       clearCopy();
-      if (recovery.hidden) status.hidden = true;
+      if (recovery.hidden && !button.disabled) status.hidden = true;
     });
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
@@ -294,7 +294,13 @@
       button.textContent = 'Sending…';
       form.setAttribute('aria-busy', 'true');
       var abort = new AbortController();
-      var timeout = setTimeout(function () { abort.abort(); }, 15000);
+      // Slow confirmations must not prompt a second submission.
+      var waiting = forward && setTimeout(function () {
+        status.classList.remove('form__status--error');
+        status.textContent = 'Still waiting for confirmation. Please keep this page open. This can take up to a minute.';
+        status.hidden = false;
+      }, 8000);
+      var timeout = setTimeout(function () { abort.abort(); }, forward ? 60000 : 15000);
       try {
         var response = await fetch(destination, {
           method: 'POST',
@@ -340,13 +346,14 @@
       } catch (err) {
         recovery.hidden = false;
         var problem = 'We could not confirm your request.';
-        if (err.name === 'AbortError') problem = 'The request timed out.';
+        if (err.name === 'AbortError') problem = 'We did not receive confirmation in time. Your request may still arrive.';
         else if (!response) problem = 'We could not connect to the form service.';
         else if (response.status === 429) problem = 'The form has received too many requests. Please try again later.';
         else if (!response.ok) problem = 'The form service returned an error (' + response.status + ').';
         else if (err.name === 'SyntaxError') problem = 'The form service returned an unexpected response.';
         showResult(problem + ' Your details are still here. Copy your request and email us, or call us directly.', false);
       } finally {
+        if (waiting) clearTimeout(waiting);
         clearTimeout(timeout);
         button.disabled = false;
         button.textContent = buttonText;
