@@ -166,6 +166,37 @@
     var copy = recovery.querySelector('[data-copy-request]');
     var manual = recovery.querySelector('textarea');
     var hint = recovery.querySelector('.form__hint');
+    // Static hosts can serve the form without the separate consultation handler.
+    // Confirm its readiness before sending any visitor details.
+    if (/^(www\.)?island-integration\.com$/.test(location.hostname)) {
+      button.disabled = true;
+      button.textContent = 'Checking availability…';
+      (async function () {
+        var probe = new AbortController();
+        var limit = setTimeout(function () { probe.abort(); }, 5000);
+        try {
+          var reply = await fetch(form.action, {
+            method: 'GET', headers: { Accept: 'application/json' },
+            cache: 'no-store', credentials: 'omit', mode: 'same-origin',
+            redirect: 'error', referrerPolicy: 'no-referrer', signal: probe.signal
+          });
+          if (reply.status === 200 && (await reply.json()).ready === true) {
+            button.textContent = buttonText;
+            button.disabled = false;
+            return;
+          }
+        } catch (err) {
+          // Keep the local copy and email option when offline or unavailable.
+        } finally {
+          clearTimeout(limit);
+        }
+        button.parentElement.remove();
+        status.textContent = 'Email us directly or fill in the details below and copy your request into an email. Nothing is sent automatically.';
+        form.prepend(status);
+        status.hidden = recovery.hidden = false;
+        copy.classList.replace('btn--ghost', 'btn--primary');
+      })();
+    }
     var previousBody = '';
     var retryId;
     var values = function () { return Object.fromEntries(new FormData(form)); };

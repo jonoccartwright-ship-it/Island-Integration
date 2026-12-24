@@ -41,9 +41,10 @@ and change every occurrence. The phone number and email also appear in the JSON-
 
 ## Contact form
 
-The form sends JSON to a same-origin POST route at `/api/consultation`.
+The production form checks `/api/consultation` with GET before enabling POST.
+While unavailable, visitors can copy and email their request or call.
 GitHub Pages only serves static files. Set up that route on a separate
-server or edge worker before publishing these changes. The route must
+server or edge worker to enable direct delivery. The POST handler must
 confirm provider acceptance with an HTTP success status and {"ok":true}.
 Only put provider credentials in the server environment. The interface
 preserves the form on errors and keeps email and phone links available.

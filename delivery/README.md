@@ -27,6 +27,8 @@ Open [the local preview](http://127.0.0.1:8741/). Stop with Ctrl+C. Replace `acc
 
 ## Request contract
 
+The production form first makes a GET request to `/api/consultation` without any contact details. The handler returns HTTP 200 with `{"ready":true}` only when the mail settings are present and the sender address is valid. This check sends no email and cannot confirm inbox receipt. If the check fails, visitors can copy their request and email it, or call. Test both paths from the repository root with `python delivery/availability-check.py .` using Playwright and local responses.
+
 POST JSON to `/api/consultation` from the same origin on the www or apex site. The fields are `name` (required, 100), `email` (required, 254), `phone` (40), `interest` (100), `message` (4,000) and `website` (empty spam trap). The body limit is 32 KiB.
 
 HTTP 200 returns `{"ok":true}` only after the mail service returns a receipt ID. Other statuses return `{"ok":false}`. Keep the visitor’s text on any failure and allow a manual retry. Provider requests time out after eight seconds.

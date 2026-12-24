@@ -71,7 +71,7 @@ test('rejects missing, unrelated and mismatched origins before sending', async (
 
 test('rejects invalid paths, methods, formats, JSON and oversized streamed bodies', async () => {
   await rejectEarly(request(payload, { path: '/wrong' }), 404);
-  await rejectEarly(request(payload, { method: 'GET' }), 405);
+  await rejectEarly(request(payload, { method: 'PUT' }), 405);
   await rejectEarly(request(payload, { type: 'text/plain' }), 415);
   await rejectEarly(request('not JSON'), 400);
   await rejectEarly(request('x'.repeat(32769)), 413);
@@ -135,4 +135,17 @@ test('local mail stub supports all three preview modes on one configured loopbac
     await check(await preview(request(payload, { host })), status);
     await check(await preview(request(payload, { host: 'http://127.0.0.1:8742' })), 403);
   }
+});
+
+test('reports readiness without sending or exposing private settings', async () => {
+  let attempts = 0;
+  for (const [env, ready] of [[config, true], [{}, false], [{...config, CONSULTATION_FROM: 'invalid'}, false]]) {
+    const response = await handleConsultation(new Request(site + '/api/consultation'), env, () => attempts++);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(await response.json(), { ready });
+  }
+  await rejectEarly(request(payload, { method: 'GET', origin: 'https://example.invalid' }), 403);
+  await rejectEarly(request(payload, { method: 'GET', host: 'https://example.invalid' }), 403);
+  assert.equal(attempts, 0);
 });

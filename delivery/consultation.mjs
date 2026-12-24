@@ -17,7 +17,7 @@ function validMailbox(value) {
 
 function result(status) {
   const headers = { 'Cache-Control': 'no-store' };
-  if (status === 405) headers.Allow = 'POST';
+  if (status === 405) headers.Allow = 'GET, POST';
   return Response.json({ ok: status === 200 }, { status, headers });
 }
 
@@ -58,11 +58,19 @@ function validate(data) {
 export async function handleConsultation(request, env = {}, send = fetch) {
   const url = new URL(request.url);
   if (url.pathname !== '/api/consultation') return result(404);
-  if (request.method !== 'POST') return result(405);
+  if (request.method !== 'GET' && request.method !== 'POST') return result(405);
   const origin = request.headers.get('Origin');
-  const preview = origin === env.CONSULTATION_PREVIEW_ORIGIN &&
+  const preview = url.origin === env.CONSULTATION_PREVIEW_ORIGIN &&
     url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname);
-  if (origin !== url.origin || !(liveOrigins.has(origin) || preview)) return result(403);
+  if (!liveOrigins.has(url.origin) && !preview) return result(403);
+  if ((origin !== null || request.method === 'POST') && origin !== url.origin) return result(403);
+  const key = env.RESEND_API_KEY?.trim();
+  const from = env.CONSULTATION_FROM?.trim();
+  const ready = Boolean(key && from && !singleLine.test(from) && validMailbox(from));
+  // Return availability only. This does not send mail.
+  if (request.method === 'GET') {
+    return Response.json({ ready }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type') || '')) return result(415);
   let data;
   try {
@@ -74,9 +82,7 @@ export async function handleConsultation(request, env = {}, send = fetch) {
   const fields = validate(data);
   if (!fields) return result(422);
   const { name, email, phone, interest, message } = fields;
-  const key = env.RESEND_API_KEY?.trim();
-  const from = env.CONSULTATION_FROM?.trim();
-  if (!key || !from || singleLine.test(from) || !validMailbox(from)) return result(503);
+  if (!ready) return result(503);
 
   const text = [
     'Island Integration website enquiry',
