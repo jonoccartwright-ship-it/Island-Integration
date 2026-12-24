@@ -7,7 +7,7 @@
   <meta name="description" content="Smart home integrator in Nassau, Bahamas. Control4 automation, Lutron lighting, professional Wi-Fi, home cinema, security cameras and ongoing support.">
   <link rel="canonical" href="https://www.island-integration.com/">
   <meta name="theme-color" content="#ffffff">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self' https://cloudflareinsights.com https://formsubmit.co/ajax/info@island-integration.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
 
   <link rel="icon" type="image/png" sizes="32x32" href="public/favicon-32.png">
@@ -212,7 +212,7 @@
           <h2 id="contact-h">Request a consultation</h2>
         </div>
         <p class="contact__fallback">Please call or email us using the details below.</p>
-        <form class="form" action="/api/consultation" method="post" aria-labelledby="contact-h" data-consultation hidden>
+        <form class="form" action="/api/consultation" method="post" aria-labelledby="contact-h" data-consultation="formsubmit" hidden>
           <div class="form__row form__row--2">
             <div class="field"><label for="f-name">Name</label><input id="f-name" name="name" type="text" autocomplete="name" maxlength="100" required></div>
             <div class="field"><label for="f-email">Email</label><input id="f-email" name="email" type="email" autocomplete="email" maxlength="254" pattern=".+@.+[.].+" title="Enter your full email address." required></div>
@@ -242,6 +242,7 @@
           </div>
           <div class="field"><label for="f-message">Project details <span class="opt">(optional)</span></label><textarea id="f-message" name="message" rows="4" maxlength="4000" placeholder="Tell us about your property and project"></textarea></div>
           <label class="visually-hidden" aria-hidden="true">Leave blank<input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+          <p class="form__hint" data-delivery-note hidden>FormSubmit forwards your request to Island Integration and keeps a copy for 30 days. Please leave out passwords and access codes.</p>
           <div class="form__foot">
             <button class="btn btn--primary" type="submit">Send request</button>
           </div>
@@ -314,6 +315,6 @@
     <a class="mobile-bar__call" href="tel:+12428209013" aria-label="Call now at +1 (242) 820-9013">Call now</a>
     <a class="mobile-bar__cta" href="#contact">Request a consultation</a>
   </div>
-  <script src="assets/js/site.js?v=c8402561de" defer></script>
+  <script src="assets/js/site.js?v=0b3e9cb8ac" defer></script>
 </body>
 </html>

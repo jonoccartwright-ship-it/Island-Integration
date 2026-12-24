@@ -1,6 +1,30 @@
 # Consultation delivery
 
-The review build uses simulated mail. No provider credentials are included. Use fictional enquiries for testing.
+## GitHub Pages
+
+The public site uses the [FormSubmit AJAX endpoint](https://formsubmit.co/documentation)
+for info@island-integration.com. The name, email, optional phone, service and
+message are forwarded on submission. The visitor's email sets Reply-To.
+FormSubmit retains submissions for 30 days. The form displays this before
+submission and warns visitors to omit passwords and access codes.
+
+The destination is fixed in `assets/js/site.js` and restricted by the
+homepage's Content Security Policy. Only the two production HTTPS origins
+enable external delivery. The script sends no cookies or URL query string.
+The production path does not require a server key or a mailbox password.
+
+1. Send a clearly marked test using the [live form](https://www.island-integration.com/#contact).
+2. On first use, confirm the activation link sent to info@island-integration.com. Check junk mail if necessary.
+3. Send a separate, uniquely labelled test. Check that it arrives with all the fields and the expected Reply-To. An accepted submission on the site alone cannot confirm inbox delivery.
+
+A pending activation, unreadable reply, timeout or rejected submission keeps
+the visitor's details and offers copy and email recovery. FormSubmit does
+not provide the retry protection of the optional server adapter. Check the
+inbox before resending a test that timed out.
+
+Run `python delivery/formsubmit-check.py .` from the project root to test
+the production code with intercepted browser requests and no live mail.
+Use fictional enquiries for all tests.
 
 ## Offline review
 
@@ -16,7 +40,7 @@ node preview.mjs SITE_FOLDER 8741 accept
 
 Open [the local preview](http://127.0.0.1:8741/). Stop with Ctrl+C. Replace `accept` with `reject` or `unconfigured` to simulate a provider failure or missing setup. The preview binds only to 127.0.0.1, uses a mail stub, and marks responses with `X-Consultation-Preview: 1`. The optional `mock-request.mjs` bridge accepts a JSON request on standard input for automated tests without a browser server.
 
-## Production handoff
+## Optional self-hosted alternative
 
 [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) hosts the static site. Direct delivery needs a separate server or edge function on the website’s own domain.
 
@@ -25,9 +49,9 @@ Open [the local preview](http://127.0.0.1:8741/). Stop with Ctrl+C. Replace `acc
 3. Set a submission rate limit at the hosting provider. Exclude enquiry bodies and headers from logs. The handler limits request size, checks the origin and validates every field. Only the fixed business inbox, info@island-integration.com, receives mail. The visitor’s email is used for replies.
 4. Before enabling the public form, use an authorized test enquiry to verify receipt and reply routing. A successful API response means the provider accepted the email for processing. Inbox delivery remains a separate check. Keep the visible phone and email options available if delivery fails.
 
-## Request contract
+## Self-hosted request contract
 
-The production form first makes a GET request to `/api/consultation` without any contact details. The handler returns HTTP 200 with `{"ready":true}` only when the mail settings are present and the sender address is valid. This check sends no email and cannot confirm inbox receipt. If the check fails, visitors can copy their request and email it, or call. Test both paths from the repository root with `python delivery/availability-check.py .` using Playwright and local responses.
+In self-hosted mode the form first makes a GET request to `/api/consultation` without any contact details. The handler returns HTTP 200 with `{"ready":true}` only when the mail settings are present and the sender address is valid. This check sends no email and cannot confirm inbox receipt. If the check fails, visitors can copy their request and email it, or call. Test both paths from the repository root with `python delivery/availability-check.py .` using Playwright and local responses.
 
 POST JSON to `/api/consultation` from the same origin on the www or apex site. The fields are `name` (required, 100), `email` (required, 254), `phone` (40), `interest` (100), `message` (4,000) and `website` (empty spam trap). The body limit is 32 KiB.
 

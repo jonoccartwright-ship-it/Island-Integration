@@ -1,4 +1,4 @@
-"""Probe the live-host behaviour with local files and intercepted HTTP only."""
+"""Check the optional self-hosted delivery mode with intercepted HTTP only."""
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -14,7 +14,11 @@ def route_request(route):
     path = urlsplit(req.url).path
     if not req.url.startswith(origin+'/'):
         return route.abort()
-    if path in ['/index.html', '/assets/js/site.js', '/assets/css/site.css']:
+    if path == '/index.html':
+        html = (root / 'index.html').read_text(encoding='utf-8')
+        return route.fulfill(content_type='text/html; charset=utf-8',
+                             body=html.replace('data-consultation="formsubmit"', 'data-consultation'))
+    if path in ['/assets/js/site.js', '/assets/css/site.css']:
         return route.fulfill(path=script if path.endswith('.js') else root/path[1:])
     if path == '/api/consultation':
         requests.append((req.method,req.post_data))
@@ -66,7 +70,7 @@ with sync_playwright() as play:
             assert page.locator('.form__recovery a').get_attribute('href') == 'mailto:info@island-integration.com'
             page.locator('form').evaluate('f => f.requestSubmit()')
             copy.click()
-            page.locator('.form__hint').wait_for()
+            page.locator('.form__recovery .form__hint').wait_for()
             assert 'Offline Tester' in page.evaluate('window.copied')
             assert requests == [('GET',None)],requests
         assert page.evaluate('document.documentElement.scrollWidth == innerWidth')
