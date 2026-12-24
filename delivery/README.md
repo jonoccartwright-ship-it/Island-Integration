@@ -13,6 +13,28 @@ homepage's Content Security Policy. Only the two production HTTPS origins
 enable external delivery. The script sends no cookies or URL query string.
 The production path does not require a server key or a mailbox password.
 
+### Host policy
+
+The homepage checks its own HTTP headers with HEAD, without any visitor
+fields or URL query. A restrictive connect-src header from the host can
+block delivery even when the HTML policy permits it. While the known
+restriction is in place the page offers manual copy, email and phone.
+
+In the existing Content-Security-Policy **response header**, add the exact
+FormSubmit destination to the existing connect-src directive on the homepage.
+The relevant directive should read
+
+```text
+connect-src 'self' https://cloudflareinsights.com https://formsubmit.co/ajax/info@island-integration.com;
+```
+
+Keep all other directives unchanged. A second, more permissive header cannot
+override the existing one. Check the response headers for both GET and HEAD
+on `/` and `/index.html`. On Cloudflare, look for the existing rule under
+[Rules Overview](https://developers.cloudflare.com/rules/transform/response-header-modification/).
+
+### Activation
+
 1. Send a clearly marked test using the [live form](https://www.island-integration.com/#contact).
 2. On first use, confirm the activation link sent to info@island-integration.com. Check junk mail if necessary.
 3. Send a separate, uniquely labelled test. Check that it arrives with all the fields and the expected Reply-To. An accepted submission on the site alone cannot confirm inbox delivery.

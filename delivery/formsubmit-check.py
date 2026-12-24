@@ -1,7 +1,7 @@
 """Check the production contact form offline. All HTTP responses are intercepted."""
 from pathlib import Path
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -18,7 +18,7 @@ FIELDS = {'name': 'Offline Tester', 'email': 'test+review@example.invalid',
           'phone': '+1 242 555 0101', 'service': 'Sonos integration',
           'message': 'Indoor & outdoor audio\nTwo rooms and a patio'}
 CASES = [
-    ('activation', 320), ('unverified', 375), ('activation-403', 390), ('malformed', 375), ('network', 390), ('timeout', 375),
+    ('restricted', 375), ('activation', 320), ('unverified', 375), ('activation-403', 390), ('malformed', 375), ('network', 390), ('timeout', 375),
     ('rejected', 1280), ('ambiguous', 375), ('pending', 375),
     ('accepted-string', 320), ('accepted-boolean', 1280),
 ]
@@ -36,6 +36,11 @@ def check_case(browser, mode, width):
         path = urlsplit(req.url).path
         if req.url.startswith(ORIGIN + '/') and req.method == 'GET' and path in ASSETS:
             return route.fulfill(path=ROOT / path[1:])
+        if req.url == ORIGIN + '/index.html' and req.method == 'HEAD':
+            policy = "connect-src 'self' https://cloudflareinsights.com"
+            if mode != 'restricted':
+                policy += ' ' + ENDPOINT
+            return route.fulfill(status=200, headers={'Content-Security-Policy': policy}, body='')
         if req.url != ENDPOINT:
             if path == '/api/consultation' or req.method != 'GET' or req.resource_type in ('fetch', 'xhr'):
                 unexpected.append((req.method, req.url))
@@ -83,7 +88,15 @@ def check_case(browser, mode, width):
     status = page.locator('.form__status')
     copy = page.locator('[data-copy-request]')
     fields = {key: page.locator('#f-' + ('interest' if key == 'service' else key)) for key in FIELDS}
-    submit.wait_for()
+    if mode == 'restricted':
+        copy.wait_for()
+        assert not submit.is_visible() and not sent and not unexpected
+        assert not page.locator('[data-delivery-note]').is_visible()
+        assert page.locator('.form__recovery a').get_attribute('href') == 'mailto:' + INBOX
+        context.close()
+        print('Blocked delivery falls back to direct email', flush=True)
+        return
+    page.locator('[data-delivery-note]').wait_for()
     assert submit.is_enabled() and fields['service'].input_value() == FIELDS['service']
     assert 'FormSubmit' in page.locator('[data-delivery-note]').inner_text()
     assert page.locator('[data-delivery-note]').is_visible()
@@ -134,7 +147,7 @@ def check_case(browser, mode, width):
     req = sent[0]
     assert req.headers['content-type'].startswith('application/x-www-form-urlencoded')
     assert req.headers.get('referer', '') in ('', ORIGIN + '/')
-    payload = req.post_data_json
+    payload = dict(parse_qsl(req.post_data, keep_blank_values=True))
     assert all(payload.get(key) == value for key, value in FIELDS.items()), payload
     assert payload.get('_subject') and payload.get('_url') == ORIGIN + '/' and payload.get('_honey') == ''
     assert not set(payload).intersection({'_cc', '_webhook', '_autoresponse', 'website', 'requestId'})
