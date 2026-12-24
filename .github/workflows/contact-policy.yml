@@ -2,22 +2,41 @@ name: Check public form policy in Chrome
 on:
   push:
     branches: [codex/contact-policy-check-d649ee7]
-permissions:
-  contents: read
+permissions: {}
 jobs:
   public-form:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: b645059bac85f46baa825e251bfb408526419742
-          persist-credentials: false
       - name: Install browser test library
         run: python3 -m pip install --quiet playwright==1.56.0
-      - name: Run the local form suites with no live mail
+      - name: Verify live contact options without submitting any enquiry
+        shell: python
         run: |
-          python3 tools/check-site.py
-          python3 delivery/formsubmit-check.py .
-          python3 delivery/availability-check.py .
-          python3 delivery/form-check.py .
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              browser = p.chromium.launch(channel='chrome',headless=True)
+              for width, route in ((375,'/'),(1280,'/index.html?service=sonos-integration')):
+                  page = browser.new_page(viewport={'width':width,'height':720},reduced_motion='reduce')
+                  errors = []
+                  page.on('pageerror', lambda error: errors.append(error.name))
+                  r = page.goto('https://www.island-integration.com'+route+'#contact',wait_until='domcontentloaded')
+                  print('Viewport',width,'status',r.status)
+                  page.locator('script[src$="site.js?v=0b3e9cb8ac-3"]').wait_for(state='attached')
+                  page.locator('.form__status:visible, [data-delivery-note]:visible').first.wait_for(timeout=12000)
+                  submit = page.get_by_role('button',name='Send request')
+                  copy = page.locator('[data-copy-request]')
+                  if 'https://formsubmit.co' not in (r.header_value('content-security-policy') or ''):
+                      assert copy.is_visible() and not submit.is_visible()
+                      assert page.locator('.form__recovery a').get_attribute('href') == 'mailto:info@island-integration.com'
+                      assert page.locator('.contact__details a[href^="tel:"]').is_visible()
+                      print('Verified restricted host, working manual email and phone links.')
+                  else:
+                      assert submit.is_visible() and submit.is_enabled()
+                      print('The host now permits forwarding.')
+                  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                  if width == 1280:
+                      assert page.locator('#f-interest').input_value() == 'Sonos integration'
+                  assert not errors
+                  page.close()
+              browser.close()
