@@ -9,9 +9,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          ref: 9618924e773a6aa6a7dbe15c45b633a5d6046d08
+          ref: b645059bac85f46baa825e251bfb408526419742
           persist-credentials: false
       - name: Install browser test library
         run: python3 -m pip install --quiet playwright==1.56.0
