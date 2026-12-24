@@ -1,0 +1,37 @@
+.post-cover.christmas-panel { max-width: 41rem; margin-inline: auto; }
+.post-cover.christmas-panel img, .post-cover.christmas-kitchen img { aspect-ratio: 3/2; }
+.post-cover.christmas-kitchen { max-width: 48rem; margin-inline: auto; }
+.post-cover.christmas-audio img { aspect-ratio: 16/9; }
+.post-cover.christmas-camera img { aspect-ratio: 16/9; }
+.post-body .prose .reference-links { font-size: 0.975rem; line-height: 1.55; margin-top: 0.8rem; }
+.post-body .prose .reference-title { font-size: 1.25rem; border-top: 1px solid var(--line); padding-top: 1.65rem; }
+.post-body .prose a, .christmas-series a { text-underline-offset: 0.18em; }
+.post-hero .christmas-series { color: var(--teal-ink); letter-spacing: .095em; }
+.christmas-series a { color: inherit; }
+.model-name { white-space: nowrap; }
+@media(max-width: 35em) {
+  .post-hero .christmas-series { font-size: .73rem; letter-spacing: .06em; gap: .5rem; display: flex; flex-wrap: wrap; }
+  .christmas-series::before { display: none; }
+  .christmas-series span { border-left: 2px solid #d4ae00; padding-left: .5rem; }
+  .post-hero .post-meta { font-size: .82rem; gap: .3rem .5rem; }
+  .post-hero .post-meta span + span::before { margin-right: .5rem; }
+  .post-hero .breadcrumb { margin-bottom: 1.2rem; }
+  .post-hero .breadcrumb [aria-current] { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+}
+@media(max-width: 22em) {
+  .post-hero .post-meta span:first-child { width: 100%; }
+  .post-hero .post-meta span:nth-child(2)::before { display: none; }
+  .post-hero .christmas-series { flex-direction: column; align-items: start; gap: .2rem; }
+  .christmas-series span { border: 0; padding: 0; }
+}
+@media(min-width:35.001em) { .christmas-series span::before { content: "·"; margin-right: .75rem; } }
+.christmas-collection { grid-column: 1 / -1; margin-top: 1.5rem; border-top: 1px solid var(--line); padding-top: 2.2rem; scroll-margin-top: 5rem; }
+.christmas-collection h2 { margin: 0; font-size: clamp(1.65rem,3vw,2.25rem); }
+.christmas-collection p { color: var(--muted); margin-top: .65rem; max-width: 40rem; }
+.christmas-collection + .post-card, .christmas-collection + .post-card + .post-card { scroll-margin-top: 5rem; }
+@media(min-width: 71em) {
+  .blog-grid.with-christmas { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .blog-grid.with-christmas .post-card:not(.post-card--feature) { grid-column: span 2; }
+  .blog-grid.with-christmas .post-card.christmas-wide { grid-column: span 3; }
+  .blog-grid.with-christmas .christmas-wide .post-card__media { aspect-ratio: 16/9; }
+}
