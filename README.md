@@ -41,17 +41,13 @@ and change every occurrence. The phone number and email also appear in the JSON-
 
 ## Contact form
 
-The production form checks `/api/consultation` with GET before enabling POST.
-While unavailable, visitors can copy and email their request or call.
-GitHub Pages only serves static files. Set up that route on a separate
-server or edge worker to enable direct delivery. The POST handler must
-confirm provider acceptance with an HTTP success status and {"ok":true}.
-Only put provider credentials in the server environment. The interface
-preserves the form on errors and keeps email and phone links available.
-The service links use the service page slug to preselect an editable option.
-See [delivery setup and tests](delivery/README.md). The local adapter simulates
-acceptance or failure and never sends an enquiry. A production route, provider
-configuration and a verified delivery test are required before launch.
+The public site uses FormSubmit to forward enquiries to info@island-integration.com.
+The first submission triggers an activation email. Confirm that link in the
+business inbox, then check delivery with a separate test. Visitors stay on
+the page. Their entries remain available to copy or email on failure.
+The service links preselect an editable option. Only the two production
+origins can send mail via FormSubmit. Local previews use simulated mail.
+See [delivery setup and tests](delivery/README.md).
 
 ## Local checks
 
@@ -61,7 +57,9 @@ The browser checks also use Google Chrome and the Python Playwright package.
 ```sh
 python tools/check-site.py
 node --test delivery/consultation.test.mjs
+python delivery/formsubmit-check.py .
 python delivery/form-check.py .
+python delivery/availability-check.py .
 python tools/check-browser.py
 node delivery/preview.mjs . 8741 accept
 ```

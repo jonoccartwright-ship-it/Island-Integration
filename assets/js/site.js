@@ -166,9 +166,16 @@
     var copy = recovery.querySelector('[data-copy-request]');
     var manual = recovery.querySelector('textarea');
     var hint = recovery.querySelector('.form__hint');
-    // Static hosts can serve the form without the separate consultation handler.
-    // Confirm its readiness before sending any visitor details.
-    if (/^(www\.)?island-integration\.com$/.test(location.hostname)) {
+    // Only the public site can send real enquiries. Local previews keep using the stub.
+    var production = location.origin === 'https://www.island-integration.com' ||
+      location.origin === 'https://island-integration.com';
+    var forward = production && form.dataset.consultation === 'formsubmit';
+    var destination = forward ? 'https://formsubmit.co/ajax/info@island-integration.com' : form.action;
+    if (forward) {
+      var note = form.querySelector('[data-delivery-note]');
+      note.hidden = false;
+    } else if (production) {
+      // A self-hosted installation must confirm readiness before enabling POST.
       button.disabled = true;
       button.textContent = 'Checking availability…';
       (async function () {
@@ -256,12 +263,23 @@
       if (!form.reportValidity()) return;
       var fields = values();
       var snapshot = JSON.stringify(fields);
-      // A manual retry after a lost response must not send the same email twice.
-      if (previousBody !== snapshot) {
+      if (fields.website) {
+        showResult('Please leave the anti-spam field blank.', false);
+        return;
+      }
+      // Only the self-hosted handler supports idempotency keys.
+      if (!forward && previousBody !== snapshot) {
         previousBody = snapshot;
         retryId = window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : null;
       }
       if (retryId) fields.requestId = retryId;
+      // Never forward arbitrary form fields as provider options.
+      var payload = forward ? {
+        name: fields.name.trim(), email: fields.email.trim(), phone: fields.phone.trim(),
+        service: fields.interest, message: fields.message.trim(), _honey: fields.website,
+        _subject: 'New website consultation request | Island Integration',
+        _url: 'https://www.island-integration.com/'
+      } : fields;
       clearCopy();
       status.hidden = recovery.hidden = true;
       button.disabled = true;
@@ -270,19 +288,35 @@
       var abort = new AbortController();
       var timeout = setTimeout(function () { abort.abort(); }, 15000);
       try {
-        var response = await fetch(form.action, {
+        var response = await fetch(destination, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify(fields), mode: 'same-origin', redirect: 'error',
+          body: JSON.stringify(payload), mode: forward ? 'cors' : 'same-origin', redirect: 'error',
+          referrerPolicy: 'strict-origin',
           credentials: 'omit', signal: abort.signal
         });
-        if (response.status === 422) {
+        if (!forward && response.status === 422) {
           showResult('Please check your contact details and try again.', false);
           return;
         }
-        if (response.status !== 200 || (await response.json()).ok !== true) throw new Error('Unconfirmed');
+        if (!response.ok) throw new Error('Unavailable');
+        var receipt = await response.json();
+        if (forward) {
+          // The activation email can also produce HTTP 200. Never treat it as acceptance.
+          if (/activat|confirm your email|check your (inbox|email)/i.test(receipt.message || '')) {
+            recovery.hidden = false;
+            showResult('The form is awaiting email confirmation. Please copy your request and email it to us, or call us directly.', false);
+            return;
+          }
+          if ((receipt.success !== true && receipt.success !== 'true') || receipt.error ||
+              /confirm|verif|captcha/i.test(receipt.message || '')) {
+            throw new Error('Unconfirmed');
+          }
+        } else if (response.status !== 200 || receipt.ok !== true) {
+          throw new Error('Unconfirmed');
+        }
         previousBody = '';
         retryId = null;
-        if (response.headers.get('X-Consultation-Preview') === '1') {
+        if (!forward && response.headers.get('X-Consultation-Preview') === '1') {
           showResult('Preview successful. No email was sent.', true);
         } else if (snapshot !== JSON.stringify(values())) {
           showResult('Your request was submitted. Changes you made while it was sending are still here and have not been sent.', true);
