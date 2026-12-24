@@ -1,7 +1,7 @@
 """Check the production contact form offline. All HTTP responses are intercepted."""
 from pathlib import Path
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -147,7 +147,7 @@ def check_case(browser, mode, width):
     req = sent[0]
     assert req.headers['content-type'].startswith('application/x-www-form-urlencoded')
     assert req.headers.get('referer', '') in ('', ORIGIN + '/')
-    payload = req.post_data_json
+    payload = dict(parse_qsl(req.post_data, keep_blank_values=True))
     assert all(payload.get(key) == value for key, value in FIELDS.items()), payload
     assert payload.get('_subject') and payload.get('_url') == ORIGIN + '/' and payload.get('_honey') == ''
     assert not set(payload).intersection({'_cc', '_webhook', '_autoresponse', 'website', 'requestId'})
