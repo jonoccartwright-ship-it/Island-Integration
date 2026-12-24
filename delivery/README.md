@@ -7,7 +7,7 @@ The public homepage checks `/api/consultation` before enabling Send. If the Work
 GitHub Pages hosts the site. The separate Cloudflare Worker handles only the HTTPS consultation endpoint on the www hostname. Its source is `consultation.mjs`. The adjacent `wrangler.jsonc` describes its route and email binding. Merging changes to GitHub Pages alone does not update the Worker.
 
 * Use [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/) with the dedicated sending domain `forms.island-integration.com`. Keep the existing Microsoft 365 inbox and incoming mail records unchanged.
-* Verify `info@island-integration.com` as a destination address. Bind Cloudflare Email Sending to the Worker as `EMAIL`, limited to that recipient. The sender is `website@forms.island-integration.com`. The visitor's validated address becomes Reply-To.
+* Verify `info@island-integration.com` as a destination address. Bind Cloudflare Email Sending to the Worker as `EMAIL`. The dashboard offers only a binding name. The Worker fixes the recipient in code and ignores any client-supplied routing fields. Wrangler also restricts the binding with `destination_address`. The sender is `website@forms.island-integration.com`. The visitor's validated address becomes Reply-To.
 * Keep local preview configuration out of production. The Worker uses no mailbox password or browser credential. Avoid logging enquiry bodies and headers.
 
 ## Acceptance checks
