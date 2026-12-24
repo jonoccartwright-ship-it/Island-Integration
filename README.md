@@ -69,6 +69,10 @@ Use fictional details. Replace `accept` with `reject` or `unconfigured` for fail
 
 ## Quality checklist before publishing
 - Every page has a unique `<title>`, `<meta name="description">`, canonical URL and one `<h1>`.
+- Use `/` for the homepage. Keep fragments and query strings, including `/?service=sonos-integration#contact`.
+- Keep profile links in the business schema specific to the company. Each location page should describe that service area's actual coverage.
+- When changing the shared stylesheet or script, refresh its `?v=` value on every HTML page with the first ten hexadecimal characters of its SHA-256 digest.
+- Keep CSP directives aligned with the Cloudflare response header. Only the server header can enforce `frame-ancestors`.
 - Every image has `alt`, `width` and `height`.
 - `sitemap.xml` lists every indexable page.
 - Test on a phone-width window and with the keyboard only (Tab / Enter / Esc).
