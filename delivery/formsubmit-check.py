@@ -76,6 +76,8 @@ def check_case(browser, mode, width):
                                   reduced_motion='reduce', service_workers='block')
     context.route('**/*', intercept)
     page = context.new_page()
+    if mode == 'pending':
+        page.clock.install()
     page.set_default_timeout(5000)
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.add_init_script("""
@@ -117,11 +119,14 @@ def check_case(browser, mode, width):
     with page.expect_request(lambda req: req.url == ENDPOINT and req.method == 'POST'):
         submit.click()
     if mode == 'pending':
+        page.clock.fast_forward(20000)
+        assert 'waiting for confirmation' in status.inner_text()
         assert submit.is_disabled()
         page.locator('form').evaluate('f => f.requestSubmit()')
         fields['message'].fill('Edits made while sending')
         accepted(held.pop())
-        status.wait_for()
+        page.get_by_text('have not been sent', exact=False).wait_for()
+        assert submit.is_enabled()
         assert fields['message'].input_value() == 'Edits made while sending'
         assert not copy.is_visible()
     elif mode.startswith('accepted'):
