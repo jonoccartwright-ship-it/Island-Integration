@@ -1,0 +1,38 @@
+name: One-time FormSubmit activation test
+on:
+  push:
+    branches: [codex/contact-provider-check-d649ee7]
+permissions: {}
+jobs:
+  provider:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the approved recipient independently of the website
+        shell: python
+        run: |
+          import http.client, json, urllib.parse
+          inbox = 'info@island-integration.com'
+          fields = {'name': 'Island Integration Website Test', 'email':inbox,
+                    'service':'Sonos integration','message':'TEST II-1224-B. FormSubmit activation check. No customer follow-up needed.',
+                    '_url':'https://www.island-integration.com/', '_subject':'Island Integration website delivery test II-1224-B'}
+          provider = http.client.HTTPSConnection('formsubmit.co', timeout=20)
+          provider.request('POST', '/ajax/' + inbox, urllib.parse.urlencode(fields),
+                           {'Content-Type':'application/x-www-form-urlencoded', 'Accept':'application/json'})
+          response = provider.getresponse()
+          print('Provider returned',response.status,response.getheader('Content-Type'))
+          raw = response.read(65536)
+          provider.close()
+          reply = json.loads(raw)
+          note = str(reply.get('message','')).lower()
+          if 'activat' in note or 'confirm your email' in note or 'check your email' in note:
+              print('Activation required.', 'Email sent reported:', 'sent' in note)
+          elif response.status == 200 and reply.get('success') in (True,'true') and not reply.get('error'):
+              print('Provider accepted the labelled test. Confirm inbox receipt.')
+          elif 'captcha' in note or 'verification' in note:
+              raise RuntimeError('Interactive verification is required.')
+          elif 'url' in note or 'domain' in note or 'refer' in note:
+              raise RuntimeError('FormSubmit requires a website submission.')
+          else:
+              raise RuntimeError('No acceptance or activation response from provider.')
