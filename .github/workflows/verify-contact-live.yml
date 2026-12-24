@@ -1,0 +1,65 @@
+name: Verify the public contact form after the header change
+on:
+  push:
+    branches: [codex/check-contact-after-cloudflare-9397379]
+permissions: {}
+jobs:
+  contact:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Install browser test library
+        run: python3 -m pip install --quiet playwright==1.56.0
+      - name: Check the enabled public form with a single labelled enquiry
+        shell: python
+        run: |
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import parse_qs
+          from time import monotonic
+          origin = 'https://www.island-integration.com'
+          inbox = 'info@island-integration.com'
+          dest = 'https://formsubmit.co/ajax/' + inbox
+          marker = 'TEST II-1224-D'
+          with sync_playwright() as p:
+              browser = p.chromium.launch(channel='chrome')
+              page = browser.new_page(viewport={'width': 390, 'height': 844}, reduced_motion='reduce')
+              sent = []
+              def limit(route):
+                  req = route.request
+                  if req.method == 'GET' and req.url.startswith(origin + '/'):
+                      return route.continue_()
+                  if req.method == 'HEAD' and req.url.startswith(origin + '/'):
+                      return route.continue_()
+                  if req.url == dest and req.method == 'POST' and not sent:
+                      fields = parse_qs(req.post_data or '')
+                      if fields.get('email') == [inbox] and fields.get('message', [''])[0].startswith(marker) and not set(fields).intersection({'_cc','_autoresponse','_webhook'}):
+                          sent.append(1)
+                          return route.continue_()
+                  route.abort()
+              page.route('**/*', limit)
+              def result(response):
+                  if response.url == dest:
+                      print('FormSubmit HTTP',response.status,response.headers.get('content-type',''))
+              page.on('response', result)
+              page.on('requestfailed',lambda r: print('Provider network failure', r.failure) if r.url == dest else None)
+              r = page.goto(origin + '/#contact',wait_until='domcontentloaded')
+              assert page.url == origin + '/#contact'
+              assert dest in (r.header_value('content-security-policy') or '')
+              print('Approved destination present in live CSP')
+              page.locator('[data-delivery-note]').wait_for(timeout=8000)
+              page.locator('#f-name').fill('Island Integration Website Test')
+              page.locator('#f-email').fill(inbox)
+              page.locator('#f-interest').select_option(label='Sonos integration')
+              page.locator('#f-message').fill(marker + '. Live website delivery check. No customer enquiry or follow-up needed.')
+              button = page.get_by_role('button', name='Send request', exact=True)
+              assert button.is_enabled()
+              start = monotonic()
+              button.click()
+              status = page.locator('.form__status')
+              status.wait_for(timeout=22500)
+              print('Public status:', status.inner_text()[:180])
+              print('Seconds to result',round(monotonic()-start,1),'Requests',len(sent))
+              assert len(sent) == 1
+              assert 'awaiting email confirmation' in status.inner_text() or 'request was submitted' in status.inner_text()
+              browser.close()
