@@ -1,5 +1,7 @@
 # Island Integration — Website Audit, Repair & Upgrade Report
 
+> This report is a historical snapshot of the November upgrade. See the [current site guide](../README.md) for the active implementation and release steps.
+
 Branch: `site-upgrade-2026-11` · Date: 2026-11-01
 **Status: NOT deployed. No preview URL exists.** Nothing was pushed (the working clone was read-only) and nothing touched production, DNS or credentials.
 

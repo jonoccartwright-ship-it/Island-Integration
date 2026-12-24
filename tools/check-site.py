@@ -10,10 +10,12 @@ Exit status is 1 if anything fails, so it can run in CI.
 """
 import json
 import os
-import re
 import sys
+import xml.etree.ElementTree as ET
+from collections import Counter
 from html.parser import HTMLParser
-from urllib.parse import unquote, urldefrag, urlparse
+from pathlib import Path
+from urllib.parse import unquote, urljoin, urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = "https://www.island-integration.com"
@@ -24,11 +26,18 @@ class Page(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.refs, self.ids, self.imgs, self.h1, self.meta, self.ld = [], set(), [], 0, {}, []
         self.title, self._in_title, self._in_ld, self.canonical = "", False, False, None
+        self.duplicates, self.idrefs, self.service_slugs = set(), set(), []
 
     def handle_starttag(self, tag, a):
         a = dict(a)
         if "id" in a:
+            if a["id"] in self.ids:
+                self.duplicates.add(a["id"])
             self.ids.add(a["id"])
+        for attr in ("aria-controls", "aria-labelledby", "aria-describedby", "for"):
+            self.idrefs.update((a.get(attr) or "").split())
+        if tag == "option" and a.get("data-service"):
+            self.service_slugs.append(a["data-service"])
         if tag == "title":
             self._in_title = True
         elif tag == "h1":
@@ -50,7 +59,7 @@ class Page(HTMLParser):
         elif tag == "a" and a.get("href"):
             self.refs.append(a["href"])
         elif tag in ("img", "source", "video"):
-            for k in ("src", "poster"):
+            for k in ("src", "poster", "data-webm", "data-mp4"):
                 if a.get(k):
                     self.refs.append(a[k])
             for s in (a.get("srcset") or "").split(","):
@@ -73,16 +82,19 @@ class Page(HTMLParser):
 
 
 def main():
-    pages = []
-    for base, _, files in os.walk(ROOT):
-        if any(p in base for p in (".git", "node_modules", "tools")):
-            continue
-        pages += [os.path.join(base, f) for f in files if f.endswith(".html")]
-    pages.sort()
+    # Keep URL paths POSIX and case-sensitive, even on a Windows filesystem.
+    paths = set()
+    for base, directories, files in os.walk(ROOT):
+        directories[:] = [d for d in directories if d not in (".git", "node_modules", "tools", "__pycache__")]
+        paths.update(Path(base, f).relative_to(ROOT).as_posix() for f in files)
+    pages = [os.path.join(ROOT, rel) for rel in sorted(paths) if rel.endswith(".html")]
+    if not pages or "index.html" not in paths:
+        sys.exit("Missing homepage or no HTML pages found")
     parsed = {}
     for f in pages:
         p = Page()
-        p.feed(open(f, encoding="utf-8").read())
+        p.feed(Path(f).read_text(encoding="utf-8"))
+        p.close()
         parsed[f] = p
 
     fails, warns = [], []
@@ -93,10 +105,18 @@ def main():
     def warn(f, msg):
         warns.append(f"{os.path.relpath(f, ROOT)}: {msg}")
 
-    titles, descs = {}, {}
+    titles, descs, indexed = {}, {}, set()
+    services = {p for p in paths if p.startswith("services/") and p.endswith(".html")}
+    posts = {SITE + "/" + p for p in paths if p.startswith("posts/") and p.endswith(".html")}
     for f, p in parsed.items():
-        rel = os.path.relpath(f, ROOT)
-        base = os.path.dirname(f)
+        rel = Path(f).relative_to(ROOT).as_posix()
+        expected = SITE + "/" + ("" if rel == "index.html" else rel)
+        for duplicate in sorted(p.duplicates):
+            fail(f, f"duplicate id {duplicate}")
+        for missing in sorted(p.idrefs - p.ids):
+            fail(f, f"missing label or ARIA target {missing}")
+        if rel == "index.html" and Counter(p.service_slugs) != Counter(Path(s).stem for s in services):
+            fail(f, "consultation choices must match the service pages")
         noindex = "noindex" in p.meta.get("robots", "")
         t, d = p.title.strip(), p.meta.get("description", "")
         if not t: fail(f, "missing <title>")
@@ -108,52 +128,59 @@ def main():
         titles[t], descs[d] = rel, rel
         if p.h1 != 1: fail(f, f"{p.h1} <h1> elements (expected 1)")
         if not noindex:
-            if not p.canonical: fail(f, "missing canonical URL")
-            elif not p.canonical.startswith(SITE): fail(f, f"canonical off-site: {p.canonical}")
-            for k in ("og:title", "og:description", "og:image", "og:url", "twitter:card"):
+            indexed.add(expected)
+            if p.canonical != expected or p.meta.get("og:url") != expected:
+                fail(f, f"canonical and og:url must match {expected}")
+            for k in ("og:title", "og:description", "og:image", "og:image:alt", "twitter:card", "twitter:image", "twitter:image:alt"):
                 if not p.meta.get(k): fail(f, f"missing {k}")
             img = p.meta.get("og:image", "")
-            if img.startswith(SITE) and not os.path.exists(os.path.join(ROOT, urlparse(img).path.lstrip("/"))):
-                fail(f, f"og:image file not found: {img}")
+            if not img.startswith(SITE + "/public/og/") or img != p.meta.get("twitter:image"):
+                fail(f, "sharing images must use the same local URL")
+            p.refs.append(img)
+            if not p.ld:
+                fail(f, "missing JSON-LD")
         for i in p.imgs:
             src = i.get("src", "?")
             if "alt" not in i: fail(f, f"<img {src}> missing alt")
             if not (i.get("width") and i.get("height")): warn(f, f"<img {src}> missing width/height (layout shift)")
         for blob in p.ld:
             try:
-                json.loads(blob)
+                doc = json.loads(blob)
+                for node in doc.get("@graph", []):
+                    if node.get("@type") == "Blog":
+                        urls = [post.get("url") for post in node.get("blogPost", [])]
+                        if Counter(urls) != Counter(posts):
+                            fail(f, "blog metadata must list each article once")
+                if rel == "index.html":
+                    urls = [node.get("url") for node in doc.get("@graph", []) if node.get("@type") == "Service"]
+                    if Counter(urls) != Counter(SITE + "/" + s for s in services):
+                        fail(f, "homepage metadata must list each service once")
             except ValueError as e:
                 fail(f, f"invalid JSON-LD: {e}")
         for ref in p.refs:
-            if ref.startswith(("mailto:", "tel:", "data:", "javascript:")) or ref.startswith(("http://", "https://")) and not ref.startswith(SITE):
+            url = urlparse(urljoin(expected, ref))
+            if url.scheme not in ("https", "http") or url.netloc != urlparse(SITE).netloc:
                 continue
-            url, frag = urldefrag(ref)
-            if ref.startswith(SITE):
-                url = url[len(SITE):] or "/"
-            if url in ("", "/"):
-                target = f if url == "" else os.path.join(ROOT, "index.html")
-            elif url.startswith("/"):
-                target = os.path.join(ROOT, unquote(url.split("?")[0].lstrip("/")))
-            else:
-                target = os.path.normpath(os.path.join(base, unquote(url.split("?")[0])))
-            if os.path.isdir(target):
-                target = os.path.join(target, "index.html")
-            if not os.path.exists(target):
+            path = unquote(url.path).lstrip("/") or "index.html"
+            if path.endswith("/"):
+                path += "index.html"
+            target = os.path.join(ROOT, path)
+            frag = unquote(url.fragment)
+            if path not in paths:
                 fail(f, f"broken reference: {ref}")
             elif frag and target.endswith(".html") and target in parsed and frag not in parsed[target].ids:
                 fail(f, f"anchor #{frag} not found in {os.path.relpath(target, ROOT)}")
 
-    sm = open(os.path.join(ROOT, "sitemap.xml"), encoding="utf-8").read()
-    locs = re.findall(r"<loc>(.*?)</loc>", sm)
-    for f, p in parsed.items():
-        rel = os.path.relpath(f, ROOT)
-        if "noindex" in p.meta.get("robots", ""):
-            continue
-        want = SITE + "/" + ("" if rel == "index.html" else rel)
-        if want not in locs: fail(f, f"not listed in sitemap.xml ({want})")
-    for l in locs:
-        path = l[len(SITE) + 1:] or "index.html"
-        if not os.path.exists(os.path.join(ROOT, path)): fail(os.path.join(ROOT, "sitemap.xml"), f"lists missing page {l}")
+    sitemap = Path(ROOT, "sitemap.xml")
+    tree = ET.parse(sitemap)
+    locs = Counter((n.text or "").strip() for n in tree.findall("{*}url/{*}loc"))
+    for url in sorted(indexed | locs.keys()):
+        if url not in indexed or locs[url] != 1:
+            fail(sitemap, f"expected {int(url in indexed)} entry for {url}, found {locs[url]}")
+    if Path(ROOT, "CNAME").read_text().strip() != urlparse(SITE).hostname:
+        fail(Path(ROOT, "CNAME"), "custom domain differs from canonical host")
+    if "Sitemap: " + SITE + "/sitemap.xml" not in Path(ROOT, "robots.txt").read_text().splitlines():
+        fail(Path(ROOT, "robots.txt"), "missing sitemap address")
 
     print(f"Checked {len(parsed)} pages")
     for w in warns: print("WARN ", w)

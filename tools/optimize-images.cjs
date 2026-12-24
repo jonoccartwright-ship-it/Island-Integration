@@ -6,6 +6,9 @@
  *   npm install --no-save sharp        # one-time, dev only
  *   node tools/optimize-images.cjs
  *
+ *   node tools/optimize-images.cjs --social-only   # just regenerate link previews
+ *   node tools/optimize-images.cjs --trim-logos    # only after importing new partner originals
+ *
  * What it does
  *  1. Caps oversized source JPEGs in place (e.g. 9504px wide -> 2400px).
  *  2. Writes responsive WebP variants next to each source: name-<width>.webp
@@ -37,7 +40,7 @@ const SINGLES = [
 const kb = (f) => (fs.statSync(f).size / 1024).toFixed(0) + 'KB';
 
 async function processJpeg(file, { cap, widths, q, trim }) {
-  if (trim) {
+  if (trim && process.argv.includes('--trim-logos')) {
     // logos ship with large white margins; trim them so they fill their tile
     const t = await sharp(file).trim({ threshold: 14 }).extend({ top: 10, bottom: 10, left: 14, right: 14, background: '#ffffff' }).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
     fs.writeFileSync(file, t);
@@ -82,9 +85,9 @@ async function logos() {
     ? path.join(PUB, 'logo-source.png')
     : path.join(PUB, 'logo.png');
   const meta = await sharp(src).metadata();
-  if (meta.width > 1200) {
+  if (meta.width > 1200 || path.basename(src) === 'logo-source.png') {
     // keep a 1200px master only when the source is huge
-    const master = await sharp(src).resize({ width: 1200 }).png({ compressionLevel: 9, palette: true, quality: 90 }).toBuffer();
+    const master = await sharp(src).resize({ width: 1200, withoutEnlargement: true }).png({ compressionLevel: 9, palette: true, quality: 90 }).toBuffer();
     fs.writeFileSync(path.join(PUB, 'logo.png'), master);
   }
   const logo = path.join(PUB, 'logo.png');
@@ -112,46 +115,54 @@ async function logos() {
   console.log('logo + icons written');
 }
 
-async function og(name, srcFile, { position = 'attention' } = {}) {
+async function og(name, srcFile, { position = 'centre' } = {}) {
   fs.mkdirSync(path.join(PUB, 'og'), { recursive: true });
   const out = path.join(PUB, 'og', `${name}.jpg`);
   const meta = await sharp(srcFile).metadata();
   const W = 1200, H = 630;
-  if (meta.width >= W * 0.9) {
+  if (meta.width >= W * 0.8 && meta.width / meta.height >= 1.3 && meta.width / meta.height <= 2.55 && !meta.hasAlpha) {
     await sharp(srcFile).resize(W, H, { fit: 'cover', position }).jpeg({ quality: 80, mozjpeg: true }).toFile(out);
   } else {
     // small source: blurred cover backdrop + sharp contained foreground
-    const bg = await sharp(srcFile).resize(W, H, { fit: 'cover' }).blur(28).modulate({ brightness: 0.8 }).toBuffer();
-    const fg = await sharp(srcFile).resize({ height: Math.round(H * 0.8), width: Math.round(W * 0.8), fit: 'inside' }).toBuffer();
+    const bg = await sharp(srcFile).flatten({ background: '#e8edf1' }).resize(W, H, { fit: 'cover' }).blur(28).modulate({ brightness: 0.8 }).toBuffer();
+    const fg = await sharp(srcFile).resize({ height: H, width: W, fit: 'inside' }).toBuffer();
     await sharp(bg).composite([{ input: fg, gravity: 'center' }]).jpeg({ quality: 82, mozjpeg: true }).toFile(out);
   }
   console.log('og/' + name + '.jpg', kb(out));
 }
 
-(async () => {
-  for (const [dir, cfg] of GROUPS) {
-    const d = path.join(PUB, dir);
-    for (const f of fs.readdirSync(d).filter((f) => /\.jpe?g$/i.test(f)).sort()) await processJpeg(path.join(d, f), cfg);
+// Keep shared links in sync with actual page photos, including future services and posts.
+async function buildSocialImages() {
+  const files = ['index.html', 'about.html', 'blog.html'];
+  for (const section of ['areas', 'services', 'posts']) {
+    const list = fs.readdirSync(path.join(ROOT, section)).filter(f => f.endsWith('.html'));
+    files.push(...list.sort().map(f => path.join(section, f)));
   }
-  for (const [f, cfg] of SINGLES) await processJpeg(path.join(PUB, f), cfg);
-  await logos();
-  await og('home', path.join(PUB, 'about-hero.jpg'), { position: 'attention' });
-  await og('about', path.join(PUB, 'about-hero.jpg'), { position: 'left' });
-  await og('blog', path.join(PUB, 'blog-hero-poster.jpg'), { position: 'centre' });
-  await og('ocean-club-core3', path.join(PUB, 'blog/ocean-club-core3.jpg'));
-  await og('wireless-access-point', path.join(PUB, 'blog/wireless-access-point.jpg'));
-  await og('home-cinema-ideas', path.join(PUB, 'blog/home-cinema-ideas.jpg'));
-  await og('smart-home-basics', path.join(PUB, 'blog/smart-home-basics.jpg'));
-  await og('tv-wall-mounting', path.join(PUB, 'blog/tv-wall-mounting.jpg'));
-  await og('hurricane-season-smart-home', path.join(PUB, 'blog/hurricane-season-smart-home.jpg'));
-  await og('backup-power-smart-home', path.join(PUB, 'blog/backup-power-smart-home.jpg'));
-  await og('salt-air-humidity-electronics', path.join(PUB, 'blog/salt-air-humidity-electronics.jpg'));
-  await og('wifi-concrete-homes', path.join(PUB, 'blog/wifi-concrete-homes.jpg'));
-  await og('lighting-control-guide', path.join(PUB, 'blog/lighting-control-guide.jpg'));
-  await og('cooling-costs-smart-climate', path.join(PUB, 'blog/cooling-costs-smart-climate.jpg'));
-  await og('security-cameras-second-home', path.join(PUB, 'blog/security-cameras-second-home.jpg'));
-  await og('outdoor-audio-patio-pool', path.join(PUB, 'blog/outdoor-audio-patio-pool.jpg'));
-  await og('new-build-prewire-checklist', path.join(PUB, 'blog/new-build-prewire-checklist.jpg'));
-  await og('professional-vs-diy-smart-home', path.join(PUB, 'blog/professional-vs-diy-smart-home.jpg'));
-  await og('smart-shades-heat-uv', path.join(PUB, 'blog/smart-shades-heat-uv.jpg'));
-})().catch((e) => { console.error(e); process.exit(1); });
+  const built = new Set();
+  for (const rel of files) {
+    const file = path.join(ROOT, rel);
+    const html = fs.readFileSync(file, 'utf8');
+    const target = html.match(/property="og:image" content="https:\/\/www\.island-integration\.com\/public\/og\/([a-z0-9-]+)\.jpg"/);
+    const lead = html.match(/<picture>[\s\S]*?<img\s+src="((?:\.\.\/)?public\/[^"]+)"/);
+    if (!target || !lead || built.has(target[1])) throw Error('Missing or duplicate image mapping in ' + rel);
+    built.add(target[1]);
+    const src = path.resolve(path.dirname(file), lead[1]);
+    if (!src.startsWith(PUB + path.sep)) throw Error('Expected a site image for ' + rel);
+    await og(target[1], src);
+  }
+  console.log('Social previews built:', built.size);
+}
+
+(async () => {
+  if (!process.argv.includes('--social-only')) {
+    for (const [dir, cfg] of GROUPS) {
+      const d = path.join(PUB, dir);
+      for (const f of fs.readdirSync(d).filter(f => /\.jpe?g$/i.test(f)).sort()) {
+        await processJpeg(path.join(d, f), cfg);
+      }
+    }
+    for (const [f, cfg] of SINGLES) await processJpeg(path.join(PUB, f), cfg);
+    await logos();
+  }
+  await buildSocialImages();
+})().catch(e => { console.error(e); process.exitCode = 1; });

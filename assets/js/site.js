@@ -14,47 +14,62 @@
   }
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* ---- Mobile navigation ------------------------------------------------ */
+  /* ---- Main navigation and Services disclosure ------------------------- */
   var toggle = doc.querySelector('.nav-toggle');
   var nav = doc.getElementById('site-nav');
-  if (toggle && nav) {
-    var setOpen = function (open, returnFocus) {
+  var subToggle = nav && nav.querySelector('.nav__sub-toggle');
+  var subItem = subToggle && subToggle.closest('.nav__item');
+  if (toggle && nav && subItem) {
+    var panel = doc.getElementById(subToggle.getAttribute('aria-controls'));
+    var desktop = window.matchMedia('(min-width: 56.3em)');
+    var setSub = function (open) {
+      subToggle.setAttribute('aria-expanded', String(open));
+      subToggle.setAttribute('aria-label', open ? 'Hide services menu' : 'Show services menu');
+      subItem.classList.toggle('is-open', open);
+      if (open) panel.scrollTop = 0;
+    };
+    var setNav = function (open) {
+      if (!open) setSub(false);
       toggle.setAttribute('aria-expanded', String(open));
       toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
       nav.classList.toggle('is-open', open);
-      if (!open && returnFocus) toggle.focus();
+      if (open) nav.scrollTop = 0;
     };
     toggle.addEventListener('click', function () {
-      setOpen(toggle.getAttribute('aria-expanded') !== 'true');
+      setNav(!nav.classList.contains('is-open'));
+    });
+    subToggle.addEventListener('click', function () {
+      setSub(!subItem.classList.contains('is-open'));
+    });
+    subItem.querySelector('.nav__link').addEventListener('pointerenter', function (e) {
+      if (desktop.matches && e.pointerType === 'mouse' && !subItem.classList.contains('is-open')) setSub(true);
+    });
+    subItem.addEventListener('pointerleave', function (e) {
+      if (desktop.matches && e.pointerType === 'mouse' && !subItem.contains(doc.activeElement)) setSub(false);
     });
     doc.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') setOpen(false, true);
+      if (e.key !== 'Escape') return;
+      if (subItem.classList.contains('is-open')) {
+        setSub(false);
+        subToggle.focus();
+      } else if (nav.classList.contains('is-open')) {
+        setNav(false);
+        toggle.focus();
+      }
     });
-    nav.addEventListener('click', function (e) {
-      if (e.target.closest('a')) setOpen(false);
-    });
-    doc.addEventListener('click', function (e) {
-      if (toggle.getAttribute('aria-expanded') === 'true' && !e.target.closest('.site-header')) setOpen(false);
-    });
-    // leaving the mobile layout (rotate / resize) closes the panel
-    var mq = window.matchMedia('(min-width: 56.3em)');
-    var onMq = function () { if (mq.matches) setOpen(false); };
-    if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq);
+    var dismiss = function (e) {
+      if (toggle.contains(e.target)) return;
+      if (!nav.contains(e.target) || (e.type === 'click' && e.target.closest('a'))) setNav(false);
+      else if (!subItem.contains(e.target)) setSub(false);
+    };
+    doc.addEventListener('click', dismiss);
+    doc.addEventListener('focusin', dismiss);
+    var resetNav = function () { setNav(false); };
+    if (desktop.addEventListener) desktop.addEventListener('change', resetNav);
+    else desktop.addListener(resetNav);
+    subItem.classList.add('has-disclosure');
   }
-
-  /* ---- Services dropdown (mobile toggle; desktop uses hover/focus) ------ */
-  var subToggle = doc.querySelector('.nav__sub-toggle');
-  var subItem = subToggle && subToggle.closest('.nav__item');
-  if (subToggle && subItem) {
-    subToggle.addEventListener('click', function (e) {
-      e.stopPropagation();
-      var open = subItem.classList.toggle('is-open');
-      subToggle.setAttribute('aria-expanded', String(open));
-    });
-    doc.addEventListener('click', function (e) {
-      if (!e.target.closest('.nav__item')) { subItem.classList.remove('is-open'); subToggle.setAttribute('aria-expanded', 'false'); }
-    });
-  }
+  doc.documentElement.classList.add('js');
 
   /* ---- Header border once the page scrolls ----------------------------- */
   var header = doc.querySelector('.site-header');
@@ -79,45 +94,48 @@
     }
   }
 
-  /* ---- Hero video: only for people who will benefit -------------------- */
+  /* Preserve the installation photo until the visitor chooses the film. */
   var video = doc.querySelector('video[data-hero-video]');
-  if (video) {
-    var conn = navigator.connection || {};
-    var slow = conn.saveData || /(^|-)2g$/.test(conn.effectiveType || '');
-    var wide = window.matchMedia('(min-width: 48em)').matches;
-    if (!reduceMotion && !slow && wide) {
-      var sources = [
-        { src: video.getAttribute('data-webm'), type: 'video/webm' },
-        { src: video.getAttribute('data-mp4'), type: 'video/mp4' }
-      ];
-      sources.forEach(function (s) {
-        if (!s.src) return;
-        var el = doc.createElement('source');
-        el.src = s.src; el.type = s.type;
-        video.appendChild(el);
-      });
-      video.muted = true; // required for autoplay in every browser
-      video.addEventListener('canplay', function () { video.classList.add('is-ready'); }, { once: true });
-      video.load();
-      var btn = doc.querySelector('.hero__pause');
-      var p = video.play();
-      if (p && p.then) {
-        p.then(function () { if (btn) btn.hidden = false; })
-         .catch(function () { /* autoplay blocked: the poster stays visible */ });
-      }
-      // WCAG 2.2.2: moving content that lasts > 5s needs a pause control
-      if (btn) {
-        btn.addEventListener('click', function () {
-          var paused = video.paused;
-          if (paused) { video.play(); } else { video.pause(); }
-          btn.setAttribute('aria-pressed', String(!paused));
-          btn.querySelector('span').textContent = paused ? 'Pause video' : 'Play video';
-        });
-      }
+  var filmButton = doc.querySelector('.hero__pause');
+  if (video && filmButton) {
+    var filmSize = window.matchMedia('(min-width: 48em)');
+    var filmLabel = filmButton.querySelector('span');
+    function syncFilmSize() {
+      filmButton.hidden = !filmSize.matches;
+      if (!filmSize.matches && !video.paused) video.pause();
     }
+    syncFilmSize();
+    if (filmSize.addEventListener) filmSize.addEventListener('change', syncFilmSize);
+    function showPoster() {
+      video.classList.remove('is-ready');
+      filmLabel.textContent = 'Play video';
+    }
+    video.addEventListener('playing', function () {
+      video.classList.add('is-ready');
+      filmLabel.textContent = 'Pause video';
+    });
+    video.addEventListener('pause', showPoster);
+    video.addEventListener('error', function () { showPoster(); filmButton.hidden = true; });
+    filmButton.addEventListener('click', function () {
+      if (!video.paused) { video.pause(); return; }
+      if (!video.querySelector('source')) {
+        ['webm', 'mp4'].forEach(function (type) {
+          var source = doc.createElement('source');
+          source.src = video.getAttribute('data-' + type);
+          source.type = 'video/' + type;
+          video.appendChild(source);
+        });
+        video.muted = true;
+        video.load();
+      }
+      var start = video.play();
+      if (start && start.catch) start.catch(function () {
+        if (video.paused) showPoster();
+        if (video.networkState === 3) filmButton.hidden = true;
+      });
+    });
   }
 
-  /* ---- Contact form: composes an email (no backend on GitHub Pages) ---- */
   /* ---- Email links: assembled here so the address is not in the page text
      for simple scrapers. Without JS the visitor sees a spelled-out address. */
   doc.querySelectorAll('a[data-mail-u]').forEach(function (a) {
@@ -127,30 +145,179 @@
     if (!a.hasAttribute('data-mail-keep')) a.textContent = addr;
   });
 
-  var form = doc.querySelector('form[data-mail-form]');
-  if (form) {
+  /* ---- Consultation requests ----------------------------------------- */
+  var form = doc.querySelector('form[data-consultation]');
+  if (form && window.fetch && window.FormData && window.AbortController &&
+      window.URLSearchParams && Object.fromEntries && FormData.prototype.entries) {
     var status = form.querySelector('.form__status');
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      if (!form.reportValidity()) return;
-      var v = function (n) { var el = form.elements[n]; return el ? String(el.value || '').trim() : ''; };
-      var to = form.getAttribute('data-mail-u') + '@' + form.getAttribute('data-mail-d');
-      var subject = 'Consultation request' + (v('interest') ? ' — ' + v('interest') : '') + ' — ' + v('name');
-      var body = [
-        'Name: ' + v('name'),
-        'Email: ' + v('email'),
-        'Phone: ' + (v('phone') || '—'),
-        'Interested in: ' + (v('interest') || '—'),
-        '',
-        'Message:',
-        v('message') || '—'
-      ].join('\n');
-      var href = 'mailto:' + to + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
-      if (status) {
-        status.textContent = 'Opening your email app… If nothing happens, email ' + to + ' or call +1 (242) 820-9013.';
+    var button = form.querySelector('button[type="submit"]');
+    var choice = form.elements.interest;
+    var buttonText = button.textContent;
+    var setService = function () {
+      var requested = new URLSearchParams(location.search).get('service');
+      var option = requested && Array.from(choice.options).find(function (o) {
+        return o.dataset.service === requested;
+      });
+      if (option) choice.value = option.value;
+    };
+    setService();
+
+    var recovery = form.querySelector('.form__recovery');
+    var copy = recovery.querySelector('[data-copy-request]');
+    var manual = recovery.querySelector('textarea');
+    var hint = recovery.querySelector('.form__hint');
+    // Static hosts can serve the form without the separate consultation handler.
+    // Confirm its readiness before sending any visitor details.
+    if (/^(www\.)?island-integration\.com$/.test(location.hostname)) {
+      button.disabled = true;
+      button.textContent = 'Checking availability…';
+      (async function () {
+        var probe = new AbortController();
+        var limit = setTimeout(function () { probe.abort(); }, 5000);
+        try {
+          var reply = await fetch(form.action, {
+            method: 'GET', headers: { Accept: 'application/json' },
+            cache: 'no-store', credentials: 'omit', mode: 'same-origin',
+            redirect: 'error', referrerPolicy: 'no-referrer', signal: probe.signal
+          });
+          if (reply.status === 200 && (await reply.json()).ready === true) {
+            button.textContent = buttonText;
+            button.disabled = false;
+            return;
+          }
+        } catch (err) {
+          // Keep the local copy and email option when offline or unavailable.
+        } finally {
+          clearTimeout(limit);
+        }
+        button.parentElement.remove();
+        status.textContent = 'Email us directly or fill in the details below and copy your request into an email. Nothing is sent automatically.';
+        form.prepend(status);
+        status.hidden = recovery.hidden = false;
+        copy.classList.replace('btn--ghost', 'btn--primary');
+      })();
+    }
+    var previousBody = '';
+    var retryId;
+    var values = function () { return Object.fromEntries(new FormData(form)); };
+    var showResult = function (message, ok) {
+      status.textContent = message;
+      status.classList.toggle('form__status--error', !ok);
+      status.hidden = false;
+      status.focus({preventScroll:true});
+      (recovery.hidden ? status : recovery).scrollIntoView({block:'nearest', behavior:'instant'});
+    };
+
+    function requestSummary() {
+      var data = values();
+      return [
+        'Consultation request', 'Name: ' + data.name, 'Email: ' + data.email,
+        data.phone && 'Phone: ' + data.phone, data.interest && 'Service: ' + data.interest,
+        data.message && '\nProject details\n' + data.message
+      ].filter(Boolean).join('\n');
+    }
+
+    function clearCopy() {
+      manual.value = '';
+      manual.hidden = hint.hidden = true;
+    }
+
+    copy.addEventListener('click', async function () {
+      clearCopy();
+      var summary = requestSummary();
+      try {
+        await navigator.clipboard.writeText(summary);
+        hint.textContent = 'Copied. Paste your request into an email to us.';
+      } catch (err) {
+        hint.textContent = 'Copy the selected text, then paste it into an email to us.';
+        manual.value = summary;
+        manual.hidden = false;
+        manual.focus();
+        manual.select();
       }
-      window.location.href = href;
+      hint.hidden = false;
+      recovery.scrollIntoView({block:'nearest', behavior:'instant'});
     });
+
+    var nameField = form.elements.namedItem('name');
+    var emailField = form.elements.email;
+    form.addEventListener('input', function (e) {
+      if (e.target === nameField || e.target === emailField) e.target.setCustomValidity('');
+      clearCopy();
+      if (recovery.hidden) status.hidden = true;
+    });
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      if (button.disabled) return;
+      nameField.setCustomValidity(nameField.value.trim() ? '' : 'Please enter your name.');
+      var local = emailField.value.split('@')[0];
+      emailField.setCustomValidity(local.length > 64 || /(^\.|\.\.|\.$)/.test(local)
+        ? 'Please check the part of the email address before @.' : '');
+      if (!form.reportValidity()) return;
+      var fields = values();
+      var snapshot = JSON.stringify(fields);
+      // A manual retry after a lost response must not send the same email twice.
+      if (previousBody !== snapshot) {
+        previousBody = snapshot;
+        retryId = window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : null;
+      }
+      if (retryId) fields.requestId = retryId;
+      clearCopy();
+      status.hidden = recovery.hidden = true;
+      button.disabled = true;
+      button.textContent = 'Sending…';
+      form.setAttribute('aria-busy', 'true');
+      var abort = new AbortController();
+      var timeout = setTimeout(function () { abort.abort(); }, 15000);
+      try {
+        var response = await fetch(form.action, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify(fields), mode: 'same-origin', redirect: 'error',
+          credentials: 'omit', signal: abort.signal
+        });
+        if (response.status === 422) {
+          showResult('Please check your contact details and try again.', false);
+          return;
+        }
+        if (response.status !== 200 || (await response.json()).ok !== true) throw new Error('Unconfirmed');
+        previousBody = '';
+        retryId = null;
+        if (response.headers.get('X-Consultation-Preview') === '1') {
+          showResult('Preview successful. No email was sent.', true);
+        } else if (snapshot !== JSON.stringify(values())) {
+          showResult('Your request was submitted. Changes you made while it was sending are still here and have not been sent.', true);
+        } else {
+          form.reset();
+          setService();
+          showResult('Thank you. Your consultation request was submitted.', true);
+        }
+      } catch (err) {
+        recovery.hidden = false;
+        showResult('We could not confirm your request. Your details are still here. Copy your request and email us, or call us directly.', false);
+      } finally {
+        clearTimeout(timeout);
+        button.disabled = false;
+        button.textContent = buttonText;
+        form.removeAttribute('aria-busy');
+      }
+    });
+    form.hidden = false;
+    doc.querySelector('.contact__fallback').hidden = true;
+
+    var bar = doc.querySelector('.mobile-bar');
+    var contact = doc.getElementById('contact');
+    if (bar && contact) {
+      var updateBar = function () {
+        var bounds = contact.getBoundingClientRect();
+        var hide = bounds.top < window.innerHeight && bounds.bottom > 68;
+        if (bar.hidden !== hide) bar.hidden = hide;
+      };
+      window.addEventListener('scroll', updateBar, { passive: true });
+      window.addEventListener('resize', updateBar);
+      window.addEventListener('pageshow', updateBar);
+      window.addEventListener('hashchange', updateBar);
+      updateBar();
+    }
   }
 
   /* ---- Footer year ----------------------------------------------------- */

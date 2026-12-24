@@ -1,9 +1,9 @@
 # Blog cover photo credits
 
-The covers below are stock photos from Unsplash, used under the
+The original files below are stock photos from Unsplash, used under the
 [Unsplash License](https://unsplash.com/license) (free for commercial use,
 no attribution required; credit given as a courtesy). Added 2026-11-04.
-Replace with real project photography when available.
+Several covers now use manufacturer photographs. The [equipment photo credits](../../docs/equipment-sources.csv) identify the current product imagery. This list preserves attribution for the original stock files.
 
 | Post | Photographer | Source |
 |---|---|---|
@@ -19,5 +19,4 @@ Replace with real project photography when available.
 | professional-vs-diy-smart-home | Raze Solar | https://unsplash.com/photos/_aSFmmvS62I |
 | smart-shades-heat-uv | Long Chung | https://unsplash.com/photos/AQ21wvD2eTM |
 
-The five older posts (ocean-club-core3, wireless-access-point, home-cinema-ideas,
-smart-home-basics, tv-wall-mounting) keep the images supplied by the owner.
+The original images for Ocean Club, wireless access points, home cinema, smart home basics and TV wall mounting were supplied by the owner.
