@@ -18,7 +18,7 @@ FIELDS = {'name': 'Offline Tester', 'email': 'test+review@example.invalid',
           'phone': '+1 242 555 0101', 'service': 'Sonos integration',
           'message': 'Indoor & outdoor audio\nTwo rooms and a patio'}
 CASES = [
-    ('activation', 320), ('unverified', 375), ('malformed', 375), ('network', 390), ('timeout', 375),
+    ('activation', 320), ('unverified', 375), ('activation-403', 390), ('malformed', 375), ('network', 390), ('timeout', 375),
     ('rejected', 1280), ('ambiguous', 375), ('pending', 375),
     ('accepted-string', 320), ('accepted-boolean', 1280),
 ]
@@ -59,6 +59,8 @@ def check_case(browser, mode, width):
             return route.fulfill(status=200, headers=CORS, json={
                 'success': 'false' if mode == 'activation' else True,
                 'message': 'Please check your email to activate this form.'})
+        if mode == 'activation-403':
+            return route.fulfill(status=403, headers=CORS, json={'error': 'Please activate your form.'})
         if mode == 'ambiguous':
             return route.fulfill(status=200, headers=CORS, json={'message': 'OK'})
         if mode == 'rejected':
@@ -117,6 +119,10 @@ def check_case(browser, mode, width):
     else:
         page.locator('.form__status--error').wait_for()
         assert status.inner_text() and THANKS not in status.inner_text()
+        if mode in ('activation', 'unverified', 'activation-403'):
+            assert 'awaiting email confirmation' in status.inner_text()
+        if mode == 'network':
+            assert 'could not connect' in status.inner_text()
         assert all(fields[key].input_value() == value for key, value in FIELDS.items())
         email = page.locator('.form__recovery a')
         assert email.is_visible() and email.get_attribute('href') == 'mailto:' + INBOX
@@ -126,7 +132,7 @@ def check_case(browser, mode, width):
         assert all(value in summary for value in FIELDS.values())
     assert submit.is_enabled() and len(sent) == 1, (mode, len(sent))
     req = sent[0]
-    assert req.headers['content-type'].startswith('application/json')
+    assert req.headers['content-type'].startswith('application/x-www-form-urlencoded')
     assert req.headers.get('referer', '') in ('', ORIGIN + '/')
     payload = req.post_data_json
     assert all(payload.get(key) == value for key, value in FIELDS.items()), payload
