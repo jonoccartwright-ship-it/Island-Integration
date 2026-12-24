@@ -1,0 +1,31 @@
+name: Check consultation delivery policy on published pages
+on:
+  push:
+    branches: [codex/contact-policy-check-d649ee7]
+permissions: {}
+jobs:
+  contact-page:
+    if: github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify published security policy and form version
+        shell: python
+        run: |
+          import urllib.request, re
+          from html.parser import HTMLParser
+          class Check(HTMLParser):
+              def handle_starttag(self, tag, items):
+                  attr = dict(items)
+                  if tag == 'meta' and attr.get('http-equiv','').lower() == 'content-security-policy':
+                      print('Page policy:', attr['content'])
+                  if tag == 'script' and 'site.js' in attr.get('src',''):
+                      print('Script:',attr['src'])
+                  if tag == 'form':
+                      print('Form:',attr.get('data-consultation'))
+          for name in ('/', '/index.html', '/about.html'):
+              page = urllib.request.urlopen('https://www.island-integration.com'+name,timeout=20)
+              print(name, page.getcode(), page.geturl())
+              for key in ['Content-Security-Policy','Content-Security-Policy-Report-Only','Server','Cache-Control','Age','Last-Modified','CF-Cache-Status']:
+                  print(key, page.headers.get_all(key))
+              Check().feed(page.read().decode('utf-8'))
