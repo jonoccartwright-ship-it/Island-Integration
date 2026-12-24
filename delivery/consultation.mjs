@@ -1,4 +1,4 @@
-// Mount only on /api/consultation. Supply secrets from the server environment.
+// Mount only on /api/consultation. Bind Cloudflare Email Sending as EMAIL.
 const liveOrigins = new Set(['https://www.island-integration.com', 'https://island-integration.com']);
 const limits = { name: 100, email: 254, phone: 40, interest: 100, message: 4000, website: 0 };
 const maxBytes = 32 * 1024;
@@ -50,12 +50,11 @@ function validate(data) {
   }
   if (Object.hasOwn(data, 'requestId')) {
     if (typeof data.requestId !== 'string' || !requestId.test(data.requestId)) return null;
-    fields.requestId = data.requestId;
   }
   return fields.name && validMailbox(fields.email) ? fields : null;
 }
 
-export async function handleConsultation(request, env = {}, send = fetch) {
+export async function handleConsultation(request, env = {}) {
   const url = new URL(request.url);
   if (url.pathname !== '/api/consultation') return result(404);
   if (request.method !== 'GET' && request.method !== 'POST') return result(405);
@@ -64,10 +63,8 @@ export async function handleConsultation(request, env = {}, send = fetch) {
     url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname);
   if (!liveOrigins.has(url.origin) && !preview) return result(403);
   if ((origin !== null || request.method === 'POST') && origin !== url.origin) return result(403);
-  const key = env.RESEND_API_KEY?.trim();
-  const from = env.CONSULTATION_FROM?.trim();
-  const ready = Boolean(key && from && !singleLine.test(from) && validMailbox(from));
-  // Return availability only. This does not send mail.
+  const ready = typeof env.EMAIL?.send === 'function';
+  // Availability checks do not send mail or verify inbox delivery.
   if (request.method === 'GET') {
     return Response.json({ ready }, { headers: { 'Cache-Control': 'no-store' } });
   }
@@ -90,26 +87,18 @@ export async function handleConsultation(request, env = {}, send = fetch) {
     'Service: ' + (interest || 'Not specified'), '', 'Project details', message || 'Not provided'
   ].join('\n');
   try {
-    const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key };
-    if (fields.requestId) headers['Idempotency-Key'] = 'consultation/' + fields.requestId;
-    const response = await send('https://api.resend.com/emails', {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(8000),
-      headers,
-      body: JSON.stringify({
-        from, to: ['info@island-integration.com'], reply_to: email,
-        subject: 'New website consultation request', text
-      })
+    const receipt = await env.EMAIL.send({
+      from: 'website@forms.island-integration.com',
+      to: 'info@island-integration.com',
+      replyTo: email,
+      subject: 'New website consultation request',
+      text
     });
-    if (!response.ok) return result(502);
-    const receipt = await response.json();
-    if (typeof receipt?.id !== 'string' || !receipt.id.trim() || receipt.error) return result(502);
+    if (typeof receipt?.messageId !== 'string' || !receipt.messageId.trim() || receipt.error) return result(502);
     return result(200);
   } catch (error) {
     return result(error?.name === 'TimeoutError' ? 504 : 502);
   }
 }
 
-// Fetch-compatible server runtimes may pass a third context argument.
-export default { fetch: (request, env) => handleConsultation(request, env) };
+export default { fetch: handleConsultation };
