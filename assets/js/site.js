@@ -289,8 +289,12 @@
       var timeout = setTimeout(function () { abort.abort(); }, 15000);
       try {
         var response = await fetch(destination, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify(payload), mode: forward ? 'cors' : 'same-origin', redirect: 'error',
+          method: 'POST',
+          // Standard form encoding avoids a cross-origin JSON preflight.
+          headers: forward ? { Accept: 'application/json' } :
+            { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: forward ? new URLSearchParams(payload) : JSON.stringify(payload),
+          mode: forward ? 'cors' : 'same-origin', redirect: 'error',
           referrerPolicy: 'strict-origin',
           credentials: 'omit', signal: abort.signal
         });
@@ -298,16 +302,16 @@
           showResult('Please check your contact details and try again.', false);
           return;
         }
-        if (!response.ok) throw new Error('Unavailable');
         var receipt = await response.json();
         if (forward) {
-          // The activation email can also produce HTTP 200. Never treat it as acceptance.
-          if (/activat|confirm your email|check your (inbox|email)/i.test(receipt.message || '')) {
+          // Identify activation even if the provider uses an error status.
+          var notice = String(receipt.message || '') + ' ' + String(receipt.error || '');
+          if (/activat|confirm your email|check your (inbox|email)/i.test(notice)) {
             recovery.hidden = false;
             showResult('The form is awaiting email confirmation. Please copy your request and email it to us, or call us directly.', false);
             return;
           }
-          if ((receipt.success !== true && receipt.success !== 'true') || receipt.error ||
+          if (!response.ok || (receipt.success !== true && receipt.success !== 'true') || receipt.error ||
               /confirm|verif|captcha/i.test(receipt.message || '')) {
             throw new Error('Unconfirmed');
           }
@@ -327,7 +331,13 @@
         }
       } catch (err) {
         recovery.hidden = false;
-        showResult('We could not confirm your request. Your details are still here. Copy your request and email us, or call us directly.', false);
+        var problem = 'We could not confirm your request.';
+        if (err.name === 'AbortError') problem = 'The request timed out.';
+        else if (!response) problem = 'We could not connect to the form service.';
+        else if (response.status === 429) problem = 'The form has received too many requests. Please try again later.';
+        else if (!response.ok) problem = 'The form service returned an error (' + response.status + ').';
+        else if (err.name === 'SyntaxError') problem = 'The form service returned an unexpected response.';
+        showResult(problem + ' Your details are still here. Copy your request and email us, or call us directly.', false);
       } finally {
         clearTimeout(timeout);
         button.disabled = false;
