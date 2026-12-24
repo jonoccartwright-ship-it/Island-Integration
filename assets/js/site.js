@@ -171,23 +171,31 @@
       location.origin === 'https://island-integration.com';
     var forward = production && form.dataset.consultation === 'formsubmit';
     var destination = forward ? 'https://formsubmit.co/ajax/info@island-integration.com' : form.action;
-    if (forward) {
-      var note = form.querySelector('[data-delivery-note]');
-      note.hidden = false;
-    } else if (production) {
-      // A self-hosted installation must confirm readiness before enabling POST.
+    // The host can add a second CSP that is stricter than the page's meta tag.
+    // Check the known restrictive header before offering to send any form data.
+    function blocksForwarding(headers) {
+      var policy = headers.get('Content-Security-Policy') || '';
+      return policy.split(',').some(function (part) {
+        return /(?:^|;)\s*connect-src\s+'self'(?:\s+https:\/\/cloudflareinsights\.com)?\s*(?:;|$)/i.test(part);
+      });
+    }
+    if (production) {
       button.disabled = true;
       button.textContent = 'Checking availability…';
       (async function () {
         var probe = new AbortController();
         var limit = setTimeout(function () { probe.abort(); }, 5000);
         try {
-          var reply = await fetch(form.action, {
-            method: 'GET', headers: { Accept: 'application/json' },
+          var reply = await fetch(forward ? location.pathname : form.action, {
+            method: forward ? 'HEAD' : 'GET',
+            headers: { Accept: forward ? 'text/html' : 'application/json' },
             cache: 'no-store', credentials: 'omit', mode: 'same-origin',
             redirect: 'error', referrerPolicy: 'no-referrer', signal: probe.signal
           });
-          if (reply.status === 200 && (await reply.json()).ready === true) {
+          var ready = reply.status === 200 &&
+            (forward ? !blocksForwarding(reply.headers) : (await reply.json()).ready === true);
+          if (ready) {
+            if (forward) form.querySelector('[data-delivery-note]').hidden = false;
             button.textContent = buttonText;
             button.disabled = false;
             return;
