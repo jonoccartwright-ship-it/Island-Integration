@@ -2,26 +2,22 @@ name: Check public form policy in Chrome
 on:
   push:
     branches: [codex/contact-policy-check-d649ee7]
-permissions: {}
+permissions:
+  contents: read
 jobs:
   public-form:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9618924e773a6aa6a7dbe15c45b633a5d6046d08
+          persist-credentials: false
       - name: Install browser test library
         run: python3 -m pip install --quiet playwright==1.56.0
-      - name: Compare public page headers and rendered policy
-        shell: python
+      - name: Run the local form suites with no live mail
         run: |
-          from playwright.sync_api import sync_playwright
-          with sync_playwright() as p:
-              browser = p.chromium.launch(channel='chrome',headless=True)
-              page = browser.new_page()
-              for name in ('/', '/index.html', '/about.html'):
-                  r = page.goto('https://www.island-integration.com'+name,wait_until='domcontentloaded')
-                  print(name, r.status, page.title()[:60])
-                  print('Header:', r.header_values('content-security-policy'))
-                  print('Cache:', r.header_value('cf-cache-status'), r.header_value('age'))
-                  print('Page policy:', page.locator('meta[http-equiv="Content-Security-Policy" i]').evaluate_all('(tags) => tags.map(tag => tag.content)'))
-                  print('JS:',page.locator('script[src*="site.js"]').evaluate_all('(tags) => tags.map(tag => tag.src)'))
-              browser.close()
+          python3 tools/check-site.py
+          python3 delivery/formsubmit-check.py .
+          python3 delivery/availability-check.py .
+          python3 delivery/form-check.py .
