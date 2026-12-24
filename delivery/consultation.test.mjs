@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleConsultation } from './consultation.mjs';
+import worker, { handleConsultation } from './consultation.mjs';
 import { mockHandler } from './mock-mail.mjs';
 
 const site = 'https://www.island-integration.com';
-const config = { RESEND_API_KEY: crypto.randomUUID(), CONSULTATION_FROM: 'test@example.invalid' };
+const accepted = async () => ({ messageId: 'local-test' });
+const config = { EMAIL: { send: accepted } };
 const minimal = { name: 'Example Client', email: 'visitor+demo@example.invalid' };
 const payload = { ...minimal, phone: '+1 242 555 0101', interest: 'Automated shades', message: 'Condo\n<notes>', website: '' };
-const accepted = () => Response.json({ id: 'local-test' });
 function request(data = payload, options = {}) {
   const { host = site, origin = host, method = 'POST', path = '/api/consultation', type = 'application/json' } = options;
   const headers = { 'Content-Type': type };
@@ -20,42 +20,37 @@ async function check(reply, status) {
   assert.equal(reply.headers.get('Cache-Control'), 'no-store');
   assert.deepEqual(await reply.json(), { ok: status === 200 });
 }
-async function rejectEarly(req, status, conf = config) {
+async function rejectEarly(req, status) {
   let called = false;
-  await check(await handleConsultation(req, conf, () => { called = true; return accepted(); }), status);
+  const env = { EMAIL: { send() { called = true; return accepted(); } } };
+  await check(await handleConsultation(req, env), status);
   assert.equal(called, false);
 }
 
 test('sends only plain text to the fixed business inbox with a validated reply address', async () => {
-  let envelope;
-  const fakeSend = async (url, options) => {
-    envelope = { url, options };
-    return accepted();
-  };
-  const input = { ...payload, to: 'unexpected@example.invalid', subject: 'Untrusted' };
-  await check(await handleConsultation(request(input), config, fakeSend), 200);
-  const { url, options } = envelope;
-  assert.equal(url, 'https://api.resend.com/emails');
-  assert.equal(options.method, 'POST');
-  assert.equal(options.headers.Authorization, 'Bearer ' + config.RESEND_API_KEY);
-  assert.equal(options.redirect, 'error');
-  assert.ok(options.signal instanceof AbortSignal);
-  const mail = JSON.parse(options.body);
-  assert.deepEqual(mail.to, ['info@island-integration.com']);
-  assert.equal(mail.from, config.CONSULTATION_FROM);
-  assert.equal(mail.reply_to, minimal.email);
+  const sent = [];
+  const env = { EMAIL: { async send(mail) { sent.push(mail); return accepted(); } } };
+  const other = 'unexpected@example.invalid';
+  const input = { ...payload, to: other, cc: other, bcc: other, replyTo: other,
+    from: other, subject: 'Untrusted', html: '<b>Untrusted</b>', headers: { Cc: other } };
+  await check(await worker.fetch(request(input), env, {}), 200);
+  assert.equal(sent.length, 1);
+  const [mail] = sent;
+  assert.deepEqual(Object.keys(mail).sort(), ['from', 'replyTo', 'subject', 'text', 'to']);
+  assert.equal(mail.to, 'info@island-integration.com');
+  assert.equal(mail.from, 'website@forms.island-integration.com');
+  assert.equal(mail.replyTo, minimal.email);
   assert.equal(mail.subject, 'New website consultation request');
-  assert.ok(!('html' in mail));
   for (const field of ['name', 'email', 'phone', 'interest', 'message']) assert.ok(mail.text.includes(payload[field]));
 });
 
 test('accepts required fields on either public host and respects limits', async () => {
   for (const host of [site, 'https://island-integration.com']) {
-    await check(await handleConsultation(request(minimal, { host }), config, accepted), 200);
+    await check(await handleConsultation(request(minimal, { host }), config), 200);
   }
   const max = { name: 'a'.repeat(100), email: 'a'.repeat(64)+'@'+('b'.repeat(62)+'.').repeat(2)+'c'.repeat(63), phone: '1'.repeat(40), interest: 's'.repeat(100), message: 'm'.repeat(4000) };
   assert.equal(max.email.length, 254);
-  await check(await handleConsultation(request(max), config, accepted), 200);
+  await check(await handleConsultation(request(max), config), 200);
   for (const [field, value] of Object.entries(max)) {
     await rejectEarly(request({ ...minimal, [field]: value + 'a' }), 422);
   }
@@ -88,9 +83,9 @@ test('rejects invalid fields, extra header lines and filled bot trap', async () 
   }
 });
 
-test('fails closed when credentials or sender are missing', async () => {
-  for (const env of [{}, { ...config, RESEND_API_KEY: '' }, { ...config, CONSULTATION_FROM: 'invalid' }]) {
-    await rejectEarly(request(), 503, env);
+test('fails closed without a usable email binding', async () => {
+  for (const env of [{}, { EMAIL: null }, { EMAIL: {} }, { EMAIL: { send: 'missing' } }]) {
+    await check(await handleConsultation(request(), env), 503);
   }
 });
 
@@ -102,36 +97,36 @@ test('rejects malformed reply addresses before handoff to the provider', async (
   }
 });
 
-test('forwards only a validated, namespaced retry key and keeps it out of email content', async () => {
+test('validates legacy request IDs and never passes them to the email binding', async () => {
   const requestId = crypto.randomUUID();
-  const keys = [];
-  const send = (_, {headers, body}) => {
-    keys.push(headers['Idempotency-Key']);
-    assert.equal(body.includes(requestId), false);
-    return accepted();
-  };
-  for (let n = 0; n < 2; n++) {
-    await check(await handleConsultation(request({ ...payload, requestId }), config, send), 200);
-  }
-  assert.deepEqual(keys, Array(2).fill('consultation/' + requestId));
+  let mail;
+  const env = { EMAIL: { send(value) { mail = value; return accepted(); } } };
+  await check(await handleConsultation(request({ ...payload, requestId }), env), 200);
+  assert.equal(JSON.stringify(mail).includes(requestId), false);
   for (const id of [123, null, {}, '', requestId + '\r\nX-Test: invalid']) {
     await rejectEarly(request({ ...payload, requestId: id }), 422);
   }
 });
 
 test('requires a successful provider receipt and never leaks upstream error details', async () => {
-  for (const send of [() => Response.json({ id: 'invalid' }, { status: 429 }), () => Response.json({}),
-    () => Response.json({ id: '   ' }), () => Response.json({ id: 'bad', error: 'upstream' }),
-    () => new Response('malformed'), () => { throw new Error('private upstream error'); }]) {
-    await check(await handleConsultation(request(), config, send), 502);
+  for (const receipt of [undefined, null, {}, { id: 'invalid' }, { messageId: 5 },
+    { messageId: '   ' }, { messageId: 'bad', error: 'upstream' }]) {
+    await check(await handleConsultation(request(), { EMAIL: { send: async () => receipt } }), 502);
   }
-  await check(await handleConsultation(request(), config, () => { throw new DOMException('Timeout', 'TimeoutError'); }), 504);
+  for (const [error, status] of [[new Error('private upstream error'), 502], [new DOMException('Timeout', 'TimeoutError'), 504]]) {
+    let attempts = 0;
+    const env = { EMAIL: { async send() { attempts++; throw error; } } };
+    await check(await handleConsultation(request(), env), status);
+    assert.equal(attempts, 1);
+  }
 });
 
 test('local mail stub supports all three preview modes on one configured loopback origin', async () => {
   const host = 'http://127.0.0.1:8741';
   for (const [mode, status] of [['accept', 200], ['reject', 502], ['unconfigured', 503]]) {
     const preview = mockHandler(host, mode);
+    const health = await preview(new Request(host + '/api/consultation'));
+    assert.deepEqual(await health.json(), { ready: mode !== 'unconfigured' });
     await check(await preview(request(payload, { host })), status);
     await check(await preview(request(payload, { host: 'http://127.0.0.1:8742' })), 403);
   }
@@ -139,8 +134,9 @@ test('local mail stub supports all three preview modes on one configured loopbac
 
 test('reports readiness without sending or exposing private settings', async () => {
   let attempts = 0;
-  for (const [env, ready] of [[config, true], [{}, false], [{...config, CONSULTATION_FROM: 'invalid'}, false]]) {
-    const response = await handleConsultation(new Request(site + '/api/consultation'), env, () => attempts++);
+  const available = { EMAIL: { send() { attempts++; return accepted(); } } };
+  for (const [env, ready] of [[available, true], [{}, false], [{ EMAIL: { send: null } }, false]]) {
+    const response = await worker.fetch(new Request(site + '/api/consultation'), env);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
     assert.deepEqual(await response.json(), { ready });

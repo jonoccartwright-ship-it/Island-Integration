@@ -1,4 +1,4 @@
-"""Check the optional self-hosted delivery mode with intercepted HTTP only."""
+"""Check the readiness gate and the manual contact options with intercepted HTTP only."""
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -15,9 +15,7 @@ def route_request(route):
     if not req.url.startswith(origin+'/'):
         return route.abort()
     if path == '/index.html':
-        html = (root / 'index.html').read_text(encoding='utf-8')
-        return route.fulfill(content_type='text/html; charset=utf-8',
-                             body=html.replace('data-consultation="formsubmit"', 'data-consultation'))
+        return route.fulfill(path=root / 'index.html')
     if path in ['/assets/js/site.js', '/assets/css/site.css']:
         return route.fulfill(path=script if path.endswith('.js') else root/path[1:])
     if path == '/api/consultation':
@@ -32,6 +30,10 @@ def route_request(route):
                 return route.fulfill(status=200,body='Not JSON')
             if mode == 'unconfigured':
                 return route.fulfill(status=200,json={'ready':False})
+            if mode == 'string':
+                return route.fulfill(status=200,json={'ready':'true'})
+            if mode == 'error':
+                return route.fulfill(status=503,json={'ready':True})
             if mode == 'pending':
                 held.append(route)
                 return
@@ -40,13 +42,15 @@ def route_request(route):
     return route.abort()
 
 with sync_playwright() as play:
-    browser = play.chromium.launch(channel='chrome',headless=True,args=['--disable-gpu'])
-    page = browser.new_page(reduced_motion='reduce')
+    browser = play.chromium.launch(channel='chrome', headless=True,
+                                   args=['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'])
+    page = browser.new_page(reduced_motion='reduce', service_workers='block')
     page.set_default_timeout(10000)
     page.route('**/*',route_request)
     page.on('pageerror',lambda e: errors.append(str(e)))
     page.add_init_script("""Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>window.copied=t}})""")
-    for mode,width in [('missing',320),('offline',375),('html',1280),('pending',375),('unconfigured',390),('ready',1280)]:
+    for mode,width in [('missing',320),('offline',375),('html',1280),('pending',375),
+                       ('unconfigured',390),('string',320),('error',1280),('ready',1280)]:
         requests.clear()
         page.set_viewport_size({'width':width,'height':700})
         page.goto(origin+'/index.html?service=sonos-integration&case='+mode+'#contact')
@@ -68,6 +72,7 @@ with sync_playwright() as play:
             copy.wait_for()
             assert not submit.is_visible()
             assert page.locator('.form__recovery a').get_attribute('href') == 'mailto:info@island-integration.com'
+            assert page.locator('.contact__details a[href="tel:+12428209013"]').is_visible()
             page.locator('form').evaluate('f => f.requestSubmit()')
             copy.click()
             page.locator('.form__recovery .form__hint').wait_for()

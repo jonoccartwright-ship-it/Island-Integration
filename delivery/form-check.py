@@ -16,6 +16,8 @@ def intercept(route):
         return route.abort()
     if url.path in assets and req.method == 'GET':
         return route.fulfill(path=root / url.path[1:])
+    if url.path == '/api/consultation' and req.method == 'GET':
+        return route.fulfill(status=200, json={'ready': True})
     if url.path == '/api/consultation' and req.method == 'POST':
         requests.append(req.post_data_json)
         if mode == 'pending':
@@ -25,9 +27,10 @@ def intercept(route):
     return route.abort()
 
 with sync_playwright() as play:
-    browser = play.chromium.launch(channel='chrome', headless=True)
+    browser = play.chromium.launch(channel='chrome', headless=True,
+                                   args=['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'])
     for width in (320, 375, 1280):
-        page = browser.new_page(viewport={'width': width, 'height': 720}, reduced_motion='reduce')
+        page = browser.new_page(viewport={'width': width, 'height': 720}, reduced_motion='reduce', service_workers='block')
         page.set_default_timeout(5000)
         page.route('**/*', intercept)
         page.on('pageerror', lambda error: errors.append(str(error)))
@@ -57,15 +60,16 @@ with sync_playwright() as play:
         message.fill('Request for a test installation')
         submit.click()
         copy.wait_for()
-        key = requests[-1]['requestId']
-        assert key and not page.locator('.mobile-bar').is_visible()
+        payload = requests[-1]
+        assert set(payload) == {'name', 'email', 'phone', 'interest', 'message', 'website'}
+        assert not page.locator('.mobile-bar').is_visible()
         assert page.locator('.form__recovery a').get_attribute('href') == 'mailto:info@island-integration.com'
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         copy.click()
         manual.wait_for()
         text = manual.input_value()
         assert 'Test Client' in text and 'Sonos integration' in text
-        assert message.input_value() in text and key not in text
+        assert message.input_value() in text
         page.evaluate('window.allowCopy = true')
         copy.click()
         page.wait_for_function('!!window.copiedText')
@@ -74,12 +78,12 @@ with sync_playwright() as play:
         with page.expect_response('**/api/consultation'):
             submit.click()
         copy.wait_for()
-        assert requests[-1]['requestId'] == key
+        assert requests[-1] == payload
         message.fill('Another request')
         mode = 'pending'
         with page.expect_request('**/api/consultation'):
             submit.click()
-        assert requests[-1]['requestId'] != key and submit.is_disabled()
+        assert requests[-1]['message'] == 'Another request' and submit.is_disabled()
         message.fill('New draft')
         held.pop().fulfill(status=200, json={'ok':True})
         status.wait_for()

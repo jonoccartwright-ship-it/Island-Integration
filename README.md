@@ -41,12 +41,12 @@ and change every occurrence. The phone number and email also appear in the JSON-
 
 ## Contact form
 
-The public site uses FormSubmit to forward enquiries to info@island-integration.com.
-The first submission triggers an activation email. Confirm that link in the
-business inbox, then check delivery with a separate test. Visitors stay on
-the page. Their entries remain available to copy or email on failure.
-The service links preselect an editable option. Only the two production
-origins can send mail via FormSubmit. Local previews use simulated mail.
+The form checks the same-origin Cloudflare Worker at `/api/consultation`
+before enabling Send. The Worker sends plain-text enquiries to
+info@island-integration.com through Cloudflare Email Sending. The visitor's
+email is used for replies. Entries remain available to copy or email if
+delivery is unavailable. Service links preselect an editable option.
+Local previews use simulated mail.
 See [delivery setup and tests](delivery/README.md).
 
 ## Local checks
@@ -57,7 +57,7 @@ The browser checks also use Google Chrome and the Python Playwright package.
 ```sh
 python tools/check-site.py
 node --test delivery/consultation.test.mjs
-python delivery/formsubmit-check.py .
+python delivery/worker-check.py .
 python delivery/form-check.py .
 python delivery/availability-check.py .
 python tools/check-browser.py

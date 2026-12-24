@@ -148,7 +148,7 @@
   /* ---- Consultation requests ----------------------------------------- */
   var form = doc.querySelector('form[data-consultation]');
   if (form && window.fetch && window.FormData && window.AbortController &&
-      window.URLSearchParams && Object.fromEntries && FormData.prototype.entries) {
+      window.URLSearchParams && FormData.prototype.get) {
     var status = form.querySelector('.form__status');
     var button = form.querySelector('button[type="submit"]');
     var choice = form.elements.interest;
@@ -166,55 +166,43 @@
     var copy = recovery.querySelector('[data-copy-request]');
     var manual = recovery.querySelector('textarea');
     var hint = recovery.querySelector('.form__hint');
-    // Only the public site can send real enquiries. Local previews keep using the stub.
-    var production = location.origin === 'https://www.island-integration.com' ||
-      location.origin === 'https://island-integration.com';
-    var forward = production && form.dataset.consultation === 'formsubmit';
-    var destination = forward ? 'https://formsubmit.co/ajax/info@island-integration.com' : form.action;
-    // The host can add a second CSP that is stricter than the page's meta tag.
-    // Check the known restrictive header before offering to send any form data.
-    function blocksForwarding(headers) {
-      var policy = headers.get('Content-Security-Policy') || '';
-      return policy.split(',').some(function (part) {
-        return /(?:^|;)\s*connect-src\s+'self'(?:\s+https:\/\/cloudflareinsights\.com)?\s*(?:;|$)/i.test(part);
-      });
-    }
-    if (production) {
-      button.disabled = true;
-      button.textContent = 'Checking availability…';
-      (async function () {
-        var probe = new AbortController();
-        var limit = setTimeout(function () { probe.abort(); }, 5000);
-        try {
-          var reply = await fetch(forward ? location.pathname : form.action, {
-            method: forward ? 'HEAD' : 'GET',
-            headers: { Accept: forward ? 'text/html' : 'application/json' },
-            cache: 'no-store', credentials: 'omit', mode: 'same-origin',
-            redirect: 'error', referrerPolicy: 'no-referrer', signal: probe.signal
-          });
-          var ready = reply.status === 200 &&
-            (forward ? !blocksForwarding(reply.headers) : (await reply.json()).ready === true);
-          if (ready) {
-            if (forward) form.querySelector('[data-delivery-note]').hidden = false;
-            button.textContent = buttonText;
-            button.disabled = false;
-            return;
-          }
-        } catch (err) {
-          // Keep the local copy and email option when offline or unavailable.
-        } finally {
-          clearTimeout(limit);
+    // The Worker reports availability without receiving any enquiry data.
+    var destination = '/api/consultation';
+    button.disabled = true;
+    button.textContent = 'Checking availability…';
+    (async function () {
+      var probe = new AbortController();
+      var limit = setTimeout(function () { probe.abort(); }, 5000);
+      try {
+        var reply = await fetch(destination, {
+          method: 'GET', headers: { Accept: 'application/json' },
+          cache: 'no-store', credentials: 'omit', mode: 'same-origin',
+          redirect: 'error', referrerPolicy: 'no-referrer', signal: probe.signal
+        });
+        if (reply.status === 200 && (await reply.json()).ready === true) {
+          button.textContent = buttonText;
+          button.disabled = false;
+          return;
         }
-        button.parentElement.remove();
-        status.textContent = 'Email us directly or fill in the details below and copy your request into an email. Nothing is sent automatically.';
-        form.prepend(status);
-        status.hidden = recovery.hidden = false;
-        copy.classList.replace('btn--ghost', 'btn--primary');
-      })();
-    }
-    var previousBody = '';
-    var retryId;
-    var values = function () { return Object.fromEntries(new FormData(form)); };
+      } catch (err) {
+        // Keep copy and email available when the service is unreachable.
+      } finally {
+        clearTimeout(limit);
+      }
+      button.parentElement.remove();
+      status.textContent = 'Email us directly or fill in the details below and copy your request into an email. Nothing is sent automatically.';
+      form.prepend(status);
+      status.hidden = recovery.hidden = false;
+      copy.classList.replace('btn--ghost', 'btn--primary');
+    })();
+
+    var values = function () {
+      var data = new FormData(form);
+      return {
+        name: data.get('name'), email: data.get('email'), phone: data.get('phone'),
+        interest: data.get('interest'), message: data.get('message'), website: data.get('website')
+      };
+    };
     var showResult = function (message, ok) {
       status.textContent = message;
       status.classList.toggle('form__status--error', !ok);
@@ -275,19 +263,6 @@
         showResult('Please leave the anti-spam field blank.', false);
         return;
       }
-      // Only the self-hosted handler supports idempotency keys.
-      if (!forward && previousBody !== snapshot) {
-        previousBody = snapshot;
-        retryId = window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : null;
-      }
-      if (retryId) fields.requestId = retryId;
-      // Never forward arbitrary form fields as provider options.
-      var payload = forward ? {
-        name: fields.name.trim(), email: fields.email.trim(), phone: fields.phone.trim(),
-        service: fields.interest, message: fields.message.trim(), _honey: fields.website,
-        _subject: 'New website consultation request | Island Integration',
-        _url: 'https://www.island-integration.com/'
-      } : fields;
       clearCopy();
       status.hidden = recovery.hidden = true;
       button.disabled = true;
@@ -295,46 +270,29 @@
       form.setAttribute('aria-busy', 'true');
       var abort = new AbortController();
       // Slow confirmations must not prompt a second submission.
-      var waiting = forward && setTimeout(function () {
+      var waiting = setTimeout(function () {
         status.classList.remove('form__status--error');
-        status.textContent = 'Still waiting for confirmation. Please keep this page open. This can take up to a minute.';
+        status.textContent = 'Still waiting for confirmation. Please keep this page open.';
         status.hidden = false;
       }, 8000);
-      var timeout = setTimeout(function () { abort.abort(); }, forward ? 60000 : 15000);
+      var timeout = setTimeout(function () { abort.abort(); }, 30000);
       try {
         var response = await fetch(destination, {
           method: 'POST',
-          // Standard form encoding avoids a cross-origin JSON preflight.
-          headers: forward ? { Accept: 'application/json' } :
-            { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: forward ? new URLSearchParams(payload) : JSON.stringify(payload),
-          mode: forward ? 'cors' : 'same-origin', redirect: 'error',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: snapshot, mode: 'same-origin', redirect: 'error',
           referrerPolicy: 'strict-origin',
           credentials: 'omit', signal: abort.signal
         });
-        if (!forward && response.status === 422) {
+        if (response.status === 422) {
+          recovery.hidden = false;
           showResult('Please check your contact details and try again.', false);
           return;
         }
-        var receipt = await response.json();
-        if (forward) {
-          // Identify activation even if the provider uses an error status.
-          var notice = String(receipt.message || '') + ' ' + String(receipt.error || '');
-          if (/activat|confirm your email|check your (inbox|email)/i.test(notice)) {
-            recovery.hidden = false;
-            showResult('The form is awaiting email confirmation. Please copy your request and email it to us, or call us directly.', false);
-            return;
-          }
-          if (!response.ok || (receipt.success !== true && receipt.success !== 'true') || receipt.error ||
-              /confirm|verif|captcha/i.test(receipt.message || '')) {
-            throw new Error('Unconfirmed');
-          }
-        } else if (response.status !== 200 || receipt.ok !== true) {
+        if (response.status !== 200 || (await response.json()).ok !== true) {
           throw new Error('Unconfirmed');
         }
-        previousBody = '';
-        retryId = null;
-        if (!forward && response.headers.get('X-Consultation-Preview') === '1') {
+        if (response.headers.get('X-Consultation-Preview') === '1') {
           showResult('Preview successful. No email was sent.', true);
         } else if (snapshot !== JSON.stringify(values())) {
           showResult('Your request was submitted. Changes you made while it was sending are still here and have not been sent.', true);
